@@ -4,7 +4,7 @@
 
 Step through text generation one token at a time, see which keys and values are computed and which are reused, turn the cache off to see the wasted work, try eviction policies, and size the cache for real models like Llama 3.
 
-**▶ Live demo:** https://bicky21.github.io/kv-cache-simulator/
+**▶ Live demo:** [https://bicky21.github.io/kv-cache-simulator/](https://bicky21.github.io/_kv-cache-simulator__1995/)
 
 ![KV cache simulator screenshot](docs/screenshot.png)
 
