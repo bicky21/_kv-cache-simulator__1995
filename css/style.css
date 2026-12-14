@@ -39,9 +39,11 @@ button.primary { background: var(--y); color: #111; border-color: #111; font-wei
 :focus-visible { outline: 3px solid var(--y); outline-offset: 2px }
 
 /* --- prompt + controls --- */
-.prompt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }
-.prompt input { flex: 1 1 280px }
-.prompt p { flex-basis: 100%; margin: 0; min-height: 1.4em }
+.prompt { display: grid; gap: 8px; margin-bottom: 12px }
+.prompt .full { font-size: 14px }
+.prompt textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px 12px; border: 1px solid var(--ink); background: var(--bg); color: var(--ink); border-radius: 0; resize: vertical; min-height: 72px; max-height: 50vh }
+.prow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.prompt p { margin: 0; min-height: 1.4em }
 .ctrl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px }
 .ctrl label { display: flex; gap: 8px; align-items: center; font-size: 14px }
 .grp { display: flex }
@@ -58,6 +60,12 @@ button.primary { background: var(--y); color: #111; border-color: #111; font-wei
 .tk.now b { background: var(--y); color: #111 }
 .tk.cached b { background: var(--con) }
 .tk.gone b { text-decoration: line-through; color: var(--mute); border-style: dashed }
+/* compact mode for long texts: small chips, no labels, scrollable box */
+.toks.compact { gap: 3px; max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid var(--con); margin-bottom: 4px; position: relative }
+.toks.compact .tk b { padding: 2px 5px; min-width: 0; font-size: 13px }
+.toks.compact .tk i { display: none }
+.toks.compact .tk.cur b { outline: 3px solid var(--ink); outline-offset: 1px }
+#toksNote { margin: 0 0 6px }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0 16px }
 .sw { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 1px solid var(--ink) }
@@ -111,11 +119,14 @@ button.primary { background: var(--y); color: #111; border-color: #111; font-wei
 
 /* --- history chart --- */
 .hist { display: flex; gap: 4px; align-items: flex-end; height: 180px; border-bottom: 1px solid var(--ink); margin-top: 20px; overflow-x: auto }
-.hc { flex: 1 0 24px; display: flex; gap: 2px; align-items: flex-end; height: 100% }
+.hc { flex: 1 1 0; max-width: 60px; display: flex; gap: 2px; align-items: flex-end; height: 100% }
+.hist.dense { gap: 0 }
+.hist.dense .hc { gap: 0 }
+.hist.dense .hc span.w { outline: 0 }
 .hc span { flex: 1; background: var(--ink) }
 .hc span.w { background: var(--y); outline: 1px solid #111 }
 .hx { display: flex; gap: 4px; font-size: 12px; color: var(--mute); overflow: hidden }
-.hx span { flex: 1 0 24px; text-align: center }
+.hx span { flex: 1 1 0; max-width: 60px; text-align: center; white-space: nowrap; overflow: visible }
 .hist:empty::after { content: "Press Next token to start."; color: var(--mute); align-self: center; margin: auto }
 
 /* --- memory calculator --- */

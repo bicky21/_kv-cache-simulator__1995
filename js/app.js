@@ -12,23 +12,33 @@
   /* ------------------------------------------------------------------ */
   /* Simulator                                                           */
   /* ------------------------------------------------------------------ */
-  const ui = { useCache: true, timer: null, states: [] };
+  const ui = { useCache: true, timer: null, states: [], compact: false };
+  const COMPACT_AT = 40;   // above this many tokens, use small token chips
+  const MAX_COLS = 40;     // cache columns drawn at most (newest ones)
+  const MAX_BARS = 120;    // bars in the cost-per-step chart
+  const fmt = (n) => n.toLocaleString();
+  const pct = (w) => (w >= 0.1 ? Math.round(w * 100) + "%" : w >= 0.01 ? (w * 100).toFixed(1) + "%" : "<1%");
+
+  const SAMPLE = "Every morning, just as the first golden rays of sunlight began to spread across the horizon, the old fisherman would slowly make his way towards the shore. With his weathered hands gripping the sides of his small wooden boat, he carefully pushed it into the cold, restless sea. The salty ocean breeze brushed against his wrinkled face, while the gentle sound of waves breaking along the shore filled the quiet morning air. Although his body was tired from years of hard work and his fishing boat had grown old, his determination remained strong. He sailed farther into the deep blue waters, carrying his fishing nets, a little food, and a heart full of hope. Every day, he wished that the sea would be generous enough to reward his efforts with a big catch, allowing him to earn enough money to support his family and make a living. Despite the unpredictable weather and the countless difficult days he had experienced, he never gave up, believing that every new sunrise brought another opportunity for a better tomorrow.";
   const current = () => ui.states[ui.states.length - 1];
 
   function newSimulation() {
     stopPlay();
     const tokens = K.tokenize($("sentence").value);
     if (tokens.length < 2) {
-      $("promptMsg").textContent = "Please type a sentence with at least 2 words.";
+      $("promptMsg").textContent = "Please type some text with at least 2 words.";
       return false;
     }
     const plen = Math.min(+$("plen").value, tokens.length - 1);
+    ui.compact = tokens.length > COMPACT_AT;
+    delete $("toks").dataset.compact; // new text: rebuild the token chips
     ui.states = [K.createState({ tokens, promptLength: plen, policy: $("pol").value, budget: +$("bud").value })];
     ui.full = K.runToEnd(ui.states[0]); // the whole run, for the graph's "where it's heading" lines
     const cut = K.tokenize($("sentence").value, Infinity).length > tokens.length;
     $("promptMsg").textContent =
-      `${tokens.length} tokens loaded. The first ${plen} are the prompt; the model "generates" the rest.` +
-      (cut ? ` (Only the first ${K.MAX_TOKENS} tokens are used.)` : "");
+      `${tokens.length.toLocaleString()} tokens loaded. The first ${plen} are the prompt; the model "generates" the rest` +
+      (tokens.length > 60 ? `. Tip: use +10, Run to end or Turbo speed.` : ".") +
+      (cut ? ` Only the first ${K.MAX_TOKENS.toLocaleString()} tokens are used.` : "");
     render();
     return true;
   }
@@ -37,6 +47,13 @@
     const s = current();
     if (K.isDone(s)) { stopPlay(); return; }
     ui.states.push(K.step(s));
+    render();
+  }
+  /** Advance several steps at once, keeping every state so Back still works. */
+  function jump(count) {
+    stopPlay();
+    let s = current();
+    for (let i = 0; i < count && !K.isDone(s); i++) { s = K.step(s); ui.states.push(s); }
     render();
   }
   function back() {
@@ -58,29 +75,61 @@
     ui.timer = setInterval(next, +$("speed").value);
   }
 
-  function tokenRow(s) {
+  /** CSS class + label for every token in state s. */
+  function tokenStates(s) {
+    const fresh = new Set(s.lastNew), cached = new Set(s.cache);
     return s.tokens.map((w, i) => {
       let cls, label;
       if (i >= s.processed) { cls = "fut"; label = "not yet"; }
       else if (!ui.useCache) { cls = "now"; label = "recomputed"; }
-      else if (s.lastNew.includes(i)) { cls = "now"; label = "K,V computed"; }
-      else if (s.cache.includes(i)) { cls = "cached"; label = "from cache"; }
+      else if (fresh.has(i)) { cls = "now"; label = "K,V computed"; }
+      else if (cached.has(i)) { cls = "cached"; label = "from cache"; }
       else { cls = "gone"; label = "evicted"; }
-      const tag = i < s.promptLength ? "prompt" : "#" + i;
-      return `<div class="tk ${cls}"><b>${esc(w)}</b><i>${tag}</i><i>${label}</i></div>`;
-    }).join("");
+      if (i === s.processed - 1) cls += " cur";
+      return { cls, label, tag: i < s.promptLength ? "prompt" : "#" + i };
+    });
+  }
+
+  function drawTokens(s) {
+    const box = $("toks");
+    const st = tokenStates(s);
+    if (!ui.compact) {
+      box.innerHTML = s.tokens.map((w, i) =>
+        `<div class="tk ${st[i].cls}"><b>${esc(w)}</b><i>${st[i].tag}</i><i>${st[i].label}</i></div>`).join("");
+      return;
+    }
+    // Long text: build the chips once, then only update their classes (much faster).
+    if (box.children.length !== s.tokens.length || !box.dataset.compact) {
+      box.innerHTML = s.tokens.map((w) => `<div class="tk"><b>${esc(w)}</b></div>`).join("");
+      box.dataset.compact = "1";
+    }
+    const kids = box.children;
+    for (let i = 0; i < st.length; i++) {
+      const c = "tk " + st[i].cls;
+      if (kids[i].className !== c) {
+        kids[i].className = c;
+        kids[i].title = `#${i} ${st[i].tag === "prompt" ? "(prompt) " : ""}· ${st[i].label}`;
+      }
+    }
   }
 
   function cacheColumns(s) {
     // Without a cache the model attends to every token (all recomputed).
-    const visible = ui.useCache ? s.cache.slice() : Array.from({ length: s.processed }, (_, i) => i);
-    const weights = K.attentionWeights(s.processed - 1, visible);
-    const maxW = Math.max(...weights, 1e-9);
+    const all = ui.useCache ? s.cache.slice() : Array.from({ length: s.processed }, (_, i) => i);
+    const allWeights = K.attentionWeights(s.processed - 1, all);
+    // Long texts: draw only the newest MAX_COLS columns (attention still spans all of them)
+    const from = Math.max(0, all.length - MAX_COLS);
+    const visible = all.slice(from), weights = allWeights.slice(from);
+    $("colsNote").textContent = from
+      ? `Showing the newest ${MAX_COLS} of ${all.length.toLocaleString()} ${ui.useCache ? "cached" : "recomputed"} tokens. Attention % is over all ${all.length.toLocaleString()}.`
+      : "";
+    const fresh = new Set(s.lastNew);
+    const maxW = weights.reduce((a, b) => Math.max(a, b), 1e-9);
     const vec = (id, salt) => K.fakeVector(id, salt).map((v) => `<span style="height:${15 + v * 85}%"></span>`).join("");
     return visible.map((id, k) => {
-      const isNew = ui.useCache ? s.lastNew.includes(id) : true;
+      const isNew = ui.useCache ? fresh.has(id) : true;
       return `<div class="col${isNew ? " new" : ""}">
-        <div class="att" title="${Math.round(weights[k] * 100)}% attention"><small>${Math.round(weights[k] * 100)}%</small><span style="height:${(weights[k] / maxW) * 52}px"></span></div>
+        <div class="att" title="${pct(weights[k])} attention"><small>${pct(weights[k])}</small><span style="height:${(weights[k] / maxW) * 52}px"></span></div>
         <b title="${esc(s.tokens[id])}">${esc(s.tokens[id])}</b>
         <div class="vec" title="Key vector">${vec(id, 1)}</div>
         <div class="vec" title="Value vector">${vec(id, 7)}</div>
@@ -91,8 +140,9 @@
   function explanation(s) {
     const last = s.history[s.history.length - 1];
     const q = (i) => `“${esc(s.tokens[i])}”`;
+    const list = (ids) => ids.slice(0, 5).map(q).join(", ") + (ids.length > 5 ? ` and ${ids.length - 5} more` : "");
     if (!last) {
-      const prompt = s.tokens.slice(0, s.promptLength).map(esc).join(" ");
+      const prompt = s.tokens.slice(0, Math.min(s.promptLength, 30)).map(esc).join(" ") + (s.promptLength > 30 ? " …" : "");
       return `Ready. The prompt is “${prompt}”. Press <b>Next token</b> (or the → key) to run the <b>prefill</b>.`;
     }
     let t;
@@ -105,7 +155,7 @@
         : `<b>Decode step ${n}:</b> new token ${q(last.tokenIndex)}. With no cache, the model recomputes K and V for all ${s.processed} tokens, even though ${s.processed - 1} of them haven't changed.`;
     }
     if (ui.useCache && s.evicted.length) {
-      t += ` <b>Evicted:</b> ${s.evicted.map(q).join(", ")}, to stay within the budget of ${s.budget}. The model can't attend to ${s.evicted.length > 1 ? "them" : "it"} anymore.`;
+      t += ` <b>Evicted:</b> ${list(s.evicted)}, to stay within the budget of ${s.budget}. The model can't attend to ${s.evicted.length > 1 ? "them" : "it"} anymore.`;
     }
     if (K.isDone(s)) {
       const pct = Math.round((1 - s.totalWith / s.totalWithout) * 100);
@@ -117,7 +167,7 @@
   /** Live line graph: running totals with vs without cache, plus the full-run projection. */
   function drawGraph(s) {
     const svg = $("live");
-    const W = svg.clientWidth || 600, H = 280, L = 44, R = 64, T = 16, B = 30;
+    const W = svg.clientWidth || 600, H = 280, L = 56, R = 64, T = 16, B = 30;
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const full = K.cumulativeSeries(ui.full);
     const cur = K.cumulativeSeries(s);
@@ -131,15 +181,16 @@
     for (const f of [0, 0.25, 0.5, 0.75, 1]) {
       const v = Math.round(ymax * f);
       g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>` +
-        `<text class="tx" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+        `<text class="tx" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
     }
     const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 36))));
     full.forEach((_, i) => {
-      if (i % every === 0 || i === n - 1) {
+      // label every Nth step, plus the last one (skip a label that would crowd it)
+      if ((i % every === 0 && n - 1 - i >= every * 0.6) || i === n - 1) {
         g += `<text class="tx" x="${x(i)}" y="${H - 8}" text-anchor="middle">${i === 0 ? "pre" : i}</text>`;
       }
     });
-    g += `<text class="tx" x="${W - R + 10}" y="${H - 8}">step</text>`;
+    g += `<text class="tx" x="${W - R + 22}" y="${H - 8}">step</text>`;
     g += `<path class="ghost" d="${path(full, "without")}"/><path class="ghost" d="${path(full, "with")}"/>`;
 
     if (cur.length) {
@@ -149,16 +200,16 @@
       const yo = y(p.without), yw = y(p.with);
       const gap = Math.abs(yw - yo) < 16 ? 16 : 0; // keep the two labels apart
       g += `<circle class="po" cx="${x(i)}" cy="${yo}" r="5"/>` +
-        `<text class="tv" x="${x(i) + 9}" y="${yo + 4 - gap / 2}">${p.without}</text>` +
+        `<text class="tv" x="${x(i) + 9}" y="${yo + 4 - gap / 2}">${fmt(p.without)}</text>` +
         `<circle class="pw" cx="${x(i)}" cy="${yw}" r="5"/>` +
-        `<text class="tv" x="${x(i) + 9}" y="${yw + 4 + gap / 2}">${p.with}</text>`;
+        `<text class="tv" x="${x(i) + 9}" y="${yw + 4 + gap / 2}">${fmt(p.with)}</text>`;
     }
     svg.innerHTML = g;
 
     const last = cur[cur.length - 1];
     $("liveNote").innerHTML = !last
-      ? `The dashed lines show where this sentence will end up: <b>${full[n - 1].with}</b> computations with the cache vs <b>${ymax}</b> without. Press <b>Next token</b> to draw the real lines.`
-      : `After ${cur.length === 1 ? "prefill" : `decode step ${cur.length - 1}`}: without a cache the model has done <b>${(last.without / last.with).toFixed(1)}×</b> more work (${last.without} vs ${last.with}). ` +
+      ? `The dashed lines show where this sentence will end up: <b>${fmt(full[n - 1].with)}</b> computations with the cache vs <b>${fmt(ymax)}</b> without. Press <b>Next token</b> to draw the real lines.`
+      : `After ${cur.length === 1 ? "prefill" : `decode step ${cur.length - 1}`}: without a cache the model has done <b>${(last.without / last.with).toFixed(1)}×</b> more work (${fmt(last.without)} vs ${fmt(last.with)}). ` +
         `The yellow line (with cache) rises by 1 per step, a straight line. The other line (no cache) rises more every step, a curve of about n²/2.`;
   }
 
@@ -167,39 +218,59 @@
     drawGraph(s);
     const last = s.history[s.history.length - 1];
 
-    $("toks").innerHTML = tokenRow(s);
+    const toks = $("toks");
+    toks.classList.toggle("compact", ui.compact);
+    if (!ui.compact) delete toks.dataset.compact;
+    drawTokens(s);
+    // keep the newest token in view inside the scrollable token box
+    const cur = toks.querySelector(".cur");
+    if (ui.compact && cur) toks.scrollTop = Math.max(0, cur.offsetTop - toks.clientHeight / 2);
+    $("toksNote").textContent = ui.compact
+      ? `${fmt(s.processed)} of ${fmt(s.tokens.length)} tokens processed. Outlined = newest. Hover a token for details.`
+      : "";
     $("cTitle").textContent = ui.useCache ? "The KV cache" : "No cache: rebuilt every step";
     $("cSub").textContent = !last
       ? "Empty. Nothing has been processed yet."
       : ui.useCache
         ? "Each column is one token. Yellow = added this step, grey = reused."
-        : `Nothing is stored. All ${s.processed} tokens' K and V were just computed again, then thrown away.`;
+        : `Nothing is stored. All ${fmt(s.processed)} tokens' K and V were just computed again, then thrown away.`;
     $("cols").innerHTML = s.processed ? cacheColumns(s) : "";
     $("say").innerHTML = explanation(s);
 
     // stats
-    $("sNow").textContent = last ? (ui.useCache ? last.computedWith : last.computedWithout) : 0;
-    $("sRead").textContent = last && ui.useCache ? `${last.reused} read from cache` : "0 read from cache";
-    $("tW").textContent = s.totalWith;
-    $("tO").textContent = s.totalWithout;
+    $("sNow").textContent = fmt(last ? (ui.useCache ? last.computedWith : last.computedWithout) : 0);
+    $("sRead").textContent = last && ui.useCache ? `${fmt(last.reused)} read from cache` : "0 read from cache";
+    $("tW").textContent = fmt(s.totalWith);
+    $("tO").textContent = fmt(s.totalWithout);
     $("bW").style.width = (s.totalWithout ? (s.totalWith / s.totalWithout) * 100 : 0) + "%";
     $("bO").style.width = (s.totalWithout ? 100 : 0) + "%";
     $("saved").textContent = s.totalWithout
-      ? `The cache saved ${s.totalWithout - s.totalWith} computations (${Math.round((1 - s.totalWith / s.totalWithout) * 100)}%).`
+      ? `The cache saved ${fmt(s.totalWithout - s.totalWith)} computations (${Math.round((1 - s.totalWith / s.totalWithout) * 100)}%).`
       : "";
-    $("slots").textContent = ui.useCache ? s.cache.length : 0;
+    $("slots").textContent = fmt(ui.useCache ? s.cache.length : 0);
 
     // history chart
-    const maxCost = Math.max(1, ...s.history.map((h) => h.computedWithout));
-    $("hist").innerHTML = s.history.map((h) =>
-      `<div class="hc" title="${esc(s.tokens[h.tokenIndex])}: ${h.computedWith} with cache, ${h.computedWithout} without">` +
+    // Long runs: group steps into at most MAX_BARS bars (each bar shows its last step)
+    const steps = s.history.length;
+    const per = Math.max(1, Math.ceil(steps / MAX_BARS));
+    const bars = [];
+    for (let a = 0; a < steps; a += per) {
+      const b = Math.min(steps, a + per) - 1;
+      bars.push({ a, b, h: s.history[b] });
+    }
+    const maxCost = bars.reduce((m, x) => Math.max(m, x.h.computedWithout), 1);
+    $("hist").classList.toggle("dense", bars.length > 60);
+    $("hist").innerHTML = bars.map(({ a, b, h }) =>
+      `<div class="hc" title="${a === b ? `Step ${a}` : `Steps ${a}–${b}`}: ${fmt(h.computedWith)} with cache, ${fmt(h.computedWithout)} without">` +
       `<span class="w" style="height:${(h.computedWith / maxCost) * 100}%"></span>` +
       `<span style="height:${(h.computedWithout / maxCost) * 100}%"></span></div>`).join("");
-    $("hx").innerHTML = s.history.map((h, i) => `<span>${i === 0 ? "pre" : i}</span>`).join("");
+    const every = Math.ceil(bars.length / 12); // at most ~12 labels
+    $("hx").innerHTML = bars.map(({ a }, i) =>
+      `<span>${i % every === 0 ? (a === 0 ? "pre" : a) : ""}</span>`).join("");
 
     // controls state
     $("back").disabled = ui.states.length < 2;
-    $("step").disabled = K.isDone(s);
+    $("step").disabled = $("step10").disabled = $("toEnd").disabled = K.isDone(s);
     const noBudget = !ui.useCache || $("pol").value === "none";
     $("bud").disabled = noBudget;
     $("budL").style.opacity = noBudget ? 0.45 : 1;
@@ -218,6 +289,16 @@
   $("promptForm").addEventListener("submit", (e) => { e.preventDefault(); newSimulation(); });
   $("step").addEventListener("click", () => { stopPlay(); next(); });
   $("back").addEventListener("click", back);
+  $("step10").addEventListener("click", () => jump(10));
+  $("toEnd").addEventListener("click", () => jump(Infinity));
+  $("sample").addEventListener("click", () => {
+    $("sentence").value = SAMPLE;
+    $("plen").value = "10";
+    newSimulation();
+  });
+  $("sentence").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); newSimulation(); }
+  });
   $("play").addEventListener("click", togglePlay);
   $("reset").addEventListener("click", newSimulation);
   $("speed").addEventListener("change", () => { if (ui.timer) { stopPlay(); togglePlay(); } });

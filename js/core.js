@@ -16,8 +16,8 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  /** Longest sentence the simulator accepts (keeps the UI readable). */
-  const MAX_TOKENS = 24;
+  /** Longest text the simulator accepts (about 3-4 pages of prose). */
+  const MAX_TOKENS = 2000;
   /** Eviction policies the simulator understands. */
   const POLICIES = ["none", "window", "sinks"];
   /** How many "attention sink" tokens the sinks policy always keeps. */
@@ -100,14 +100,17 @@
 
     const candidate = s.cache.concat(newIds);
     const cache = applyEviction(candidate, s.policy, s.budget);
-    const evicted = candidate.filter((id) => !cache.includes(id));
+    // Sets keep each step fast even with thousands of cached tokens
+    const kept = new Set(cache);
+    const evicted = candidate.filter((id) => !kept.has(id));
+    const fresh = new Set(newIds);
 
     const entry = Object.freeze({
       phase: prefill ? "prefill" : "decode",
       tokenIndex: processed - 1,
       computedWith: costWith,
       computedWithout: costWithout,
-      reused: cache.filter((id) => !newIds.includes(id)).length,
+      reused: cache.reduce((n, id) => n + (fresh.has(id) ? 0 : 1), 0),
       cacheSize: cache.length,
     });
 
@@ -139,6 +142,12 @@
   /** Run a whole simulation to the end (handy for tests and charts). */
   function runToEnd(s) {
     while (!isDone(s)) s = step(s);
+    return s;
+  }
+
+  /** Advance up to `count` steps (stops early at the end). */
+  function stepMany(s, count) {
+    for (let i = 0; i < count && !isDone(s); i++) s = step(s);
     return s;
   }
 
@@ -215,7 +224,7 @@
 
   return Object.freeze({
     MAX_TOKENS, POLICIES, SINK_TOKENS, MODEL_PRESETS,
-    tokenize, applyEviction, createState, step, isDone, runToEnd, cumulativeSeries,
+    tokenize, applyEviction, createState, step, stepMany, isDone, runToEnd, cumulativeSeries,
     attentionWeights, fakeVector, kvCacheBytes, attentionKind, divisors, formatBytes,
   });
 });

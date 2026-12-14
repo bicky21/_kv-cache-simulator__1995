@@ -20,21 +20,27 @@
 
 <main class="wrap" id="sim">
   <form class="prompt" id="promptForm" aria-label="Choose a sentence">
-    <label for="sentence">Sentence</label>
-    <input id="sentence" type="text" maxlength="200" value="The cat sat on the warm mat and fell asleep while the rain kept falling.">
-    <label for="plen">Prompt = first</label>
-    <select id="plen"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
-    <span class="small mute">tokens</span>
-    <button type="submit">Load sentence</button>
+    <label for="sentence" class="full">Your text: a sentence or a whole page (up to 2,000 tokens)</label>
+    <textarea id="sentence" rows="3" maxlength="20000" spellcheck="false">The cat sat on the warm mat and fell asleep while the rain kept falling.</textarea>
+    <div class="prow">
+      <label for="plen">Prompt = first</label>
+      <select id="plen"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option><option>20</option><option>50</option><option>100</option></select>
+      <span class="small mute">tokens</span>
+      <button type="submit" class="primary">Load text</button>
+      <button type="button" id="sample">Paste a long sample</button>
+      <span class="small mute">Ctrl + Enter also loads</span>
+    </div>
     <p class="small mute" id="promptMsg" role="status"></p>
   </form>
 
   <div class="ctrl" role="toolbar" aria-label="Simulation controls">
     <button id="back" aria-keyshortcuts="ArrowLeft">◂ Back</button>
     <button id="step" class="primary" aria-keyshortcuts="ArrowRight Space">Next token ▸</button>
+    <button id="step10">+10 ▸▸</button>
+    <button id="toEnd">Run to end ⏭</button>
     <button id="play">Auto play</button>
     <label>Speed
-      <select id="speed"><option value="1500">Slow</option><option value="900" selected>Normal</option><option value="400">Fast</option></select>
+      <select id="speed"><option value="1500">Slow</option><option value="900" selected>Normal</option><option value="400">Fast</option><option value="60">Turbo</option></select>
     </label>
     <button id="reset">Reset</button>
     <div class="grp" role="group" aria-label="Cache mode">
@@ -48,13 +54,14 @@
       </select>
     </label>
     <label id="budL">Cache budget
-      <select id="bud"><option>3</option><option>4</option><option selected>6</option><option>8</option><option>12</option></select>
+      <select id="bud"><option>3</option><option>4</option><option selected>6</option><option>8</option><option>12</option><option>16</option><option>32</option><option>64</option><option>128</option></select>
     </label>
   </div>
 
   <div class="sim">
     <div>
       <div class="toks" id="toks" aria-label="Tokens"></div>
+      <p class="small mute" id="toksNote"></p>
       <div class="legend small">
         <span><i class="sw now"></i>K,V computed this step</span>
         <span><i class="sw cached"></i>Reused from cache</span>
@@ -65,6 +72,7 @@
         <h2 class="h3" id="cTitle">The KV cache</h2>
         <p class="small mute" id="cSub"></p>
         <div class="cols" id="cols"></div>
+        <p class="small mute" id="colsNote"></p>
         <p class="small mute">Bars on top: how much the newest token's Query attends to each token (illustrative). Below: each token's saved Key and Value vectors.</p>
       </div>
       <div id="say" aria-live="polite"></div>
@@ -154,7 +162,7 @@
 <section class="wrap">
   <h2>Experiments to try</h2>
   <div class="tries">
-    <div><b>See the waste</b>Run the whole sentence with the cache ON, then OFF. Compare the two totals.</div>
+    <div><b>See the waste</b>Click "Paste a long sample", then Run to end with the cache ON, then OFF. Compare the totals (195 vs 19,065).</div>
     <div><b>Prefill vs decode</b>Reset and press Next once. The whole prompt is processed together. After that, it's one token per step.</div>
     <div><b>Sliding window</b>Set the budget to 4. Old tokens drop out, so the model can't attend to "The cat" anymore.</div>
     <div><b>Attention sinks</b>Switch to sinks. The first tokens stay because models lean on them heavily (StreamingLLM).</div>

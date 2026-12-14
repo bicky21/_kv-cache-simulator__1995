@@ -8,8 +8,9 @@ const words = (n) => Array.from({ length: n }, (_, i) => "w" + i);
 test("tokenize splits words and punctuation, and respects the limit", () => {
   assert.deepEqual(K.tokenize("The cat sat."), ["The", "cat", "sat", "."]);
   assert.deepEqual(K.tokenize("don't stop"), ["don't", "stop"]);
-  assert.equal(K.tokenize("a ".repeat(100)).length, K.MAX_TOKENS);
-  assert.equal(K.tokenize("a ".repeat(100), Infinity).length, 100);
+  assert.equal(K.MAX_TOKENS, 2000);
+  assert.equal(K.tokenize("a ".repeat(3000)).length, K.MAX_TOKENS);
+  assert.equal(K.tokenize("a ".repeat(3000), Infinity).length, 3000);
   assert.deepEqual(K.tokenize("   "), []);
 });
 
@@ -55,6 +56,27 @@ test("cumulativeSeries gives running totals that end at the final totals", () =>
     assert.ok(series[i].without - series[i - 1].without > series[i].with - series[i - 1].with);
   }
   assert.deepEqual(K.cumulativeSeries(K.createState({ tokens: words(3) })), []);
+});
+
+test("a full page of text (2,000 tokens) runs fast and correctly", () => {
+  const n = K.MAX_TOKENS, p = 10;
+  for (const policy of ["none", "window", "sinks"]) {
+    const t0 = Date.now();
+    const s = K.runToEnd(K.createState({ tokens: words(n), promptLength: p, policy, budget: 64 }));
+    const ms = Date.now() - t0;
+    assert.ok(ms < 2000, `${policy} took ${ms} ms`);
+    assert.equal(s.totalWith, n);
+    assert.equal(s.totalWithout, p + (n * (n + 1)) / 2 - (p * (p + 1)) / 2);
+    assert.equal(s.cache.length, policy === "none" ? n : 64);
+  }
+});
+
+test("stepMany advances several steps and stops at the end", () => {
+  const s0 = K.createState({ tokens: words(12), promptLength: 2 });
+  const s = K.stepMany(s0, 4); // prefill + 3 decode steps
+  assert.equal(s.processed, 5);
+  assert.equal(s.history.length, 4);
+  assert.ok(K.isDone(K.stepMany(s0, Infinity)));
 });
 
 test("step on a finished simulation returns the same state", () => {

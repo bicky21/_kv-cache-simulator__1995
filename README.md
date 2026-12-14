@@ -20,7 +20,7 @@ Step through text generation one token at a time, see which keys and values are 
 |---|---|
 | **Step-by-step generation** (next, back, auto play) | Prefill vs decode, and how the cache grows one token at a time |
 | **Cache ON / OFF** | Why recomputing old keys and values is wasteful (total work grows as n² without a cache) |
-| **Type your own sentence** | Same idea on any text (up to 24 tokens) |
+| **Paste any text, even a full page** (up to 2,000 tokens) | See how the gap explodes on long texts, with +10, Run to end and Turbo speed |
 | **Eviction policies**: sliding window and attention sinks | How long-context systems cap memory, and what the model loses |
 | **Attention view** | The newest token's Query attending to the cached Keys |
 | **Live graph** + cost-per-step chart | Total work drawn as you step: a straight line with a cache vs a curve (≈n²/2) without |
