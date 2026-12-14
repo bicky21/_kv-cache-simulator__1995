@@ -214,16 +214,81 @@
     return `${bytes} B`;
   }
 
-  /** Published configs of well-known models (from their config.json files). */
+  /**
+   * Published configs of well-known models (from their config.json files).
+   * `params` = parameter count, `maxContext` = context window the model supports.
+   */
   const MODEL_PRESETS = Object.freeze({
-    "GPT-2 small": { layers: 12, queryHeads: 12, kvHeads: 12, headDim: 64, tokens: 1024 },
-    "Llama 2 7B": { layers: 32, queryHeads: 32, kvHeads: 32, headDim: 128, tokens: 4096 },
-    "Llama 3 8B": { layers: 32, queryHeads: 32, kvHeads: 8, headDim: 128, tokens: 8192 },
-    "Llama 3 70B": { layers: 80, queryHeads: 64, kvHeads: 8, headDim: 128, tokens: 32768 },
+    "GPT-2 small": { layers: 12, queryHeads: 12, kvHeads: 12, headDim: 64, tokens: 1024, params: 124e6, maxContext: 1024 },
+    "Llama 2 7B": { layers: 32, queryHeads: 32, kvHeads: 32, headDim: 128, tokens: 4096, params: 6.74e9, maxContext: 4096 },
+    "Llama 3 8B": { layers: 32, queryHeads: 32, kvHeads: 8, headDim: 128, tokens: 8192, params: 8.03e9, maxContext: 8192 },
+    "Llama 3 70B": { layers: 80, queryHeads: 64, kvHeads: 8, headDim: 128, tokens: 32768, params: 70.6e9, maxContext: 8192 },
   });
 
+  /** Bytes per stored number for each cache format. */
+  const CACHE_FORMATS = Object.freeze({ fp16: 2, int8: 1, int4: 0.5 });
+
+  /**
+   * GPU memory plan for serving `users` conversations at once, with optional
+   * fixes for the KV-cache memory problem. A teaching model, not a profiler:
+   *
+   *  - quant:   store K,V as fp16 / int8 / int4
+   *  - eviction: keep at most `window` tokens per user (sinks + recent window)
+   *  - prefix:  the first `prefixTokens` (shared system prompt) are stored ONCE
+   *  - offload: keep only the newest `gpuRecent` tokens per user on the GPU,
+   *             the rest in CPU RAM
+   *  - paged:   PagedAttention. Without it, every user reserves a full
+   *             max-length slot up front (unused space is wasted); with it,
+   *             memory comes in small blocks, wasting ~half a block per user.
+   *
+   * Model weights are assumed fp16 (2 bytes per parameter).
+   */
+  function memoryPlan(o) {
+    const {
+      layers, kvHeads, headDim, params, maxContext, users, tokens, gpuGB,
+      quant = "fp16", eviction = false, window = 2048, prefix = false, prefixTokens = 1000,
+      offload = false, gpuRecent = 1024, paged = false, blockSize = 16,
+    } = o;
+    if (!(quant in CACHE_FORMATS)) throw new Error(`Unknown cache format: ${quant}`);
+    for (const [k, v] of Object.entries({ layers, kvHeads, headDim, params, maxContext, users, tokens, gpuGB })) {
+      if (!(typeof v === "number" && v > 0 && Number.isFinite(v))) throw new Error(`${k} must be a positive number`);
+    }
+
+    const bytesPerToken = 2 * layers * kvHeads * headDim * CACHE_FORMATS[quant];
+    const weights = params * 2;
+    const capacity = gpuGB * 1e9;
+
+    const length = Math.min(tokens, maxContext);                 // tokens each user has
+    const stored = eviction ? Math.min(length, window) : length;  // tokens kept per user
+    const shared = prefix ? Math.min(prefixTokens, stored) : 0;   // stored once for everyone
+    const unique = stored - shared;                                // per-user tokens
+    const onGpu = offload ? Math.min(unique, gpuRecent) : unique;
+    const onCpu = unique - onGpu;
+
+    // Space each user reserves on the GPU (beyond the shared prefix)
+    let slot = maxContext;
+    if (eviction) slot = Math.min(slot, window);
+    if (offload) slot = Math.min(slot, gpuRecent + shared);
+    const wasted = paged ? (onGpu > 0 ? blockSize / 2 : 0) : Math.max(0, slot - shared - onGpu);
+
+    const kvBytes = (users * onGpu + shared) * bytesPerToken;
+    const wasteBytes = users * wasted * bytesPerToken;
+    const sharedBytes = shared * bytesPerToken;
+    const cpuBytes = users * onCpu * bytesPerToken;
+    const total = weights + kvBytes + wasteBytes;
+
+    const perUser = (onGpu + wasted) * bytesPerToken;
+    const room = capacity - weights - sharedBytes;
+    const maxUsers = room <= 0 ? 0 : perUser === 0 ? Infinity : Math.floor(room / perUser);
+
+    return {
+      bytesPerToken, weights, capacity, length, stored, shared, onGpu, onCpu, wasted,
+      kvBytes, sharedBytes, wasteBytes, cpuBytes, total, fits: total <= capacity, maxUsers,
+    };
+  }
+
   return Object.freeze({
-    MAX_TOKENS, POLICIES, SINK_TOKENS, MODEL_PRESETS,
+    MAX_TOKENS, POLICIES, SINK_TOKENS, MODEL_PRESETS, CACHE_FORMATS, memoryPlan,
     tokenize, applyEviction, createState, step, stepMany, isDone, runToEnd, cumulativeSeries,
     attentionWeights, fakeVector, kvCacheBytes, attentionKind, divisors, formatBytes,
   });

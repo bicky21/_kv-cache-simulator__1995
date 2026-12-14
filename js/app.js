@@ -368,6 +368,156 @@
   calc();
 
   /* ------------------------------------------------------------------ */
+  /* Memory problem lab                                                  */
+  /* ------------------------------------------------------------------ */
+  const FIXES = [
+    { key: "quant", name: "Quantization",
+      how: "Store each K and V number in 8 or 4 bits instead of 16.",
+      cost: "Cost: a small drop in accuracy (more with int4).",
+      opt: { key: "quantVal", label: "Format", choices: [["int8", "int8 (½ size)"], ["int4", "int4 (¼ size)"]] } },
+    { key: "eviction", name: "Eviction",
+      how: "Keep only the first few tokens plus the most recent ones (attention sinks + window). Drop the rest.",
+      cost: "Cost: the model forgets the middle of long chats.",
+      opt: { key: "window", label: "Keep", choices: [[1024, "1,024 tokens"], [2048, "2,048 tokens"], [4096, "4,096 tokens"]] } },
+    { key: "prefix", name: "Prefix caching",
+      how: "Every chat starts with the same system prompt, so store its K,V once instead of once per user.",
+      cost: "Cost: only helps when requests share the same opening text.",
+      opt: { key: "prefixTokens", label: "Shared prompt", choices: [[500, "500 tokens"], [1000, "1,000 tokens"], [2000, "2,000 tokens"]] } },
+    { key: "offload", name: "Offloading",
+      how: "Keep only the newest tokens on the GPU and move older K,V to CPU RAM.",
+      cost: "Cost: slower whenever old tokens have to be copied back.",
+      opt: { key: "gpuRecent", label: "On GPU", choices: [[512, "newest 512"], [1024, "newest 1,024"], [2048, "newest 2,048"]] } },
+    { key: "paged", name: "PagedAttention",
+      how: "Hand out memory in small 16-token blocks as each chat grows, like OS memory pages, instead of reserving the maximum length for every user up front.",
+      cost: "Cost: a more complex memory manager and attention kernel.", opt: null },
+  ];
+  const mp = { model: "Llama 3 8B", gpu: 24, users: 16, tokens: 6000,
+    quant: false, quantVal: "int8", eviction: false, window: 2048,
+    prefix: false, prefixTokens: 1000, offload: false, gpuRecent: 1024, paged: false };
+  const GB = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : K.formatBytes(Math.round(b)));
+
+  $("mpModel").innerHTML = Object.keys(K.MODEL_PRESETS).map((n) =>
+    `<option${n === mp.model ? " selected" : ""}>${esc(n)}</option>`).join("");
+  $("fixes").innerHTML = FIXES.map((f) =>
+    `<div class="fix" id="fx_${f.key}"><div class="top">` +
+    `<label><input type="checkbox" data-fix="${f.key}">${f.name}</label>` +
+    (f.opt ? `<select data-opt="${f.opt.key}" aria-label="${f.name}: ${f.opt.label}">${f.opt.choices.map(([v, t]) =>
+      `<option value="${v}"${String(v) === String(mp[f.opt.key]) ? " selected" : ""}>${t}</option>`).join("")}</select>` : "") +
+    `</div><p>${f.how}</p><p class="cost">${f.cost}</p></div>`).join("");
+
+  function planFor(state) {
+    const m = K.MODEL_PRESETS[state.model];
+    return K.memoryPlan({
+      ...m, users: state.users, tokens: state.tokens, gpuGB: state.gpu,
+      quant: state.quant ? state.quantVal : "fp16",
+      eviction: state.eviction, window: +state.window,
+      prefix: state.prefix, prefixTokens: +state.prefixTokens,
+      offload: state.offload, gpuRecent: +state.gpuRecent, paged: state.paged,
+    });
+  }
+
+  function renderMemory() {
+    const m = K.MODEL_PRESETS[mp.model];
+    const tk = $("mpTokens");
+    tk.max = m.maxContext;
+    if (mp.tokens > m.maxContext) mp.tokens = m.maxContext;
+    tk.value = mp.tokens;
+    $("mpUsers").value = mp.users;
+    $("mpUsersO").textContent = mp.users;
+    $("mpTokensO").textContent = fmt(mp.tokens);
+    FIXES.forEach((f) => {
+      $("fx_" + f.key).classList.toggle("on", mp[f.key]);
+      $("fx_" + f.key).querySelector("input").checked = mp[f.key];
+    });
+
+    const p = planFor(mp);
+    const base = planFor({ ...mp, quant: false, eviction: false, prefix: false, offload: false, paged: false });
+    const users = (n) => (n === Infinity ? "any number of" : fmt(n));
+
+    $("mpVerdict").innerHTML = p.maxUsers === 0
+      ? `Out of memory: the model weights alone (${GB(p.weights)}) don't fit on a ${mp.gpu} GB GPU.<small>Choose a bigger GPU. KV-cache fixes can't help here.</small>`
+      : p.fits
+        ? `Fits: ${GB(p.total)} of ${mp.gpu} GB used.<small>Up to <b>${users(p.maxUsers)}</b> users could chat at once (without fixes: ${users(base.maxUsers)}).</small>`
+        : `Out of memory: needs ${GB(p.total)}, the GPU has ${mp.gpu} GB.<small>Only ${users(p.maxUsers)} of your ${mp.users} users fit. Switch on some fixes.</small>`;
+
+    // stacked bar: weights | shared prefix | per-user cache | reserved but unused, plus the GPU limit line
+    const scale = Math.max(p.total, p.capacity);
+    const w = (b) => (b / scale) * 100;
+    const userKv = p.kvBytes - p.sharedBytes;
+    const capPct = w(p.capacity);
+    $("mpBar").innerHTML =
+      `<span class="wt" style="width:${w(p.weights)}%" title="Model weights ${GB(p.weights)}"></span>` +
+      `<span class="sh" style="width:${w(p.sharedBytes)}%" title="Shared prefix ${GB(p.sharedBytes)}"></span>` +
+      `<span class="kv" style="width:${w(userKv)}%" title="KV cache ${GB(userKv)}"></span>` +
+      `<span class="ws" style="width:${w(p.wasteBytes)}%" title="Reserved but unused ${GB(p.wasteBytes)}"></span>` +
+      (p.total > p.capacity ? `<span class="over" style="left:${capPct}%;width:${100 - capPct}%"></span>` : "") +
+      `<span class="cap" style="left:calc(${capPct}% - 1.5px)" title="GPU limit ${mp.gpu} GB"></span>`;
+    $("mpLegend").innerHTML =
+      `<span><i style="background:var(--ink)"></i>Model weights</span>` +
+      (p.sharedBytes ? `<span><i style="background:var(--mute)"></i>Shared prefix</span>` : "") +
+      `<span><i style="background:var(--y)"></i>KV cache</span>` +
+      (p.wasteBytes ? `<span><i style="background:repeating-linear-gradient(45deg,var(--y) 0 3px,transparent 3px 6px)"></i>Reserved but unused</span>` : "") +
+      `<span><i style="border-style:dashed;border-width:0 0 0 3px"></i>GPU limit (${mp.gpu} GB)</span>` +
+      (p.total > p.capacity ? `<span><i style="background:repeating-linear-gradient(-45deg,rgba(128,128,128,.55) 0 2px,transparent 2px 5px)"></i>Over the limit</span>` : "");
+
+    const mini = $("mpMini");
+    mini.classList.toggle("oom", !p.fits);
+    mini.innerHTML = p.fits
+      ? `<b>Now:</b> ${GB(p.total)} of ${mp.gpu} GB · up to <b>${users(p.maxUsers)}</b> users fit`
+      : `<b>Now:</b> out of memory (${GB(p.total)} needed, ${mp.gpu} GB available) · ${users(p.maxUsers)} users fit`;
+
+    const rows = [
+      ["Model weights (fp16)", GB(p.weights)],
+      [`KV cache: ${mp.users} users × ${fmt(p.onGpu)} tokens`, GB(userKv)],
+      ...(p.sharedBytes ? [[`Shared prefix: ${fmt(p.shared)} tokens, stored once`, GB(p.sharedBytes)]] : []),
+      ...(p.wasteBytes ? [[`Reserved but unused: ${fmt(p.wasted)} tokens per user`, GB(p.wasteBytes)]] : []),
+      ["<b>Total on GPU</b>", `<b>${GB(p.total)}</b>`],
+      ...(p.cpuBytes ? [[`Offloaded to CPU RAM: ${fmt(p.onCpu)} tokens per user`, GB(p.cpuBytes)]] : []),
+      [`KV cache per token (${mp.quant ? mp.quantVal : "fp16"})`, K.formatBytes(p.bytesPerToken)],
+    ];
+    $("mpNums").innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><span>${b}</span></div>`).join("");
+
+    // Waterfall: start with no fixes, then add the active ones one at a time (fixed order),
+    // so each row shows what that fix removes on top of the ones before it.
+    const ORDER = ["paged", "prefix", "eviction", "offload", "quant"];
+    const active = ORDER.filter((k) => mp[k]);
+    let acc = { ...mp, quant: false, eviction: false, prefix: false, offload: false, paged: false };
+    let prev = base.total;
+    const steps = active.map((k) => {
+      acc = { ...acc, [k]: true };
+      const t = planFor(acc).total;
+      const row = { f: FIXES.find((f) => f.key === k), saved: prev - t, after: t };
+      prev = t;
+      return row;
+    });
+    const pctOf = (b) => (b / base.total) * 100;
+    $("mpSaves").innerHTML = steps.length
+      ? `<div class="save"><span>No fixes</span><div class="bar"><span style="width:100%"></span></div><span>${GB(base.total)}</span></div>` +
+        steps.map(({ f, saved, after }) =>
+          `<div class="save"><span>+ ${f.name}</span><div class="bar w"><span style="width:${pctOf(after)}%"></span></div><span>−${GB(Math.max(0, saved))}</span></div>`).join("") +
+        `<p class="mute">Fixes are added in this order. Each row shows the memory left (bar) and how much that fix removed on top of the ones above it. Result: <b>${GB(base.total)} → ${GB(p.total)}</b>.</p>`
+      : `<p class="mute">Nothing yet. Switch on a fix on the left.</p>`;
+  }
+
+  $("mpModel").addEventListener("change", (e) => { mp.model = e.target.value; renderMemory(); });
+  $("mpGpu").addEventListener("change", (e) => { mp.gpu = +e.target.value; renderMemory(); });
+  $("mpUsers").addEventListener("input", (e) => { mp.users = +e.target.value; renderMemory(); });
+  $("mpTokens").addEventListener("input", (e) => { mp.tokens = +e.target.value; renderMemory(); });
+  $("fixes").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.fix) mp[t.dataset.fix] = t.checked;
+    if (t.dataset.opt) {
+      mp[t.dataset.opt] = t.value;
+      const fix = t.closest(".fix").id.slice(3);
+      mp[fix] = true; // picking an option turns its fix on
+    }
+    renderMemory();
+  });
+  $("mpAll").addEventListener("click", () => { FIXES.forEach((f) => (mp[f.key] = true)); renderMemory(); });
+  $("mpNone").addEventListener("click", () => { FIXES.forEach((f) => (mp[f.key] = false)); renderMemory(); });
+  renderMemory();
+
+  /* ------------------------------------------------------------------ */
   /* Quiz                                                                */
   /* ------------------------------------------------------------------ */
   const QUIZ = [
@@ -386,6 +536,9 @@
     { q: "What's the downside of a sliding-window cache?",
       a: ["The model can't attend to tokens that dropped out", "It uses more memory", "It makes every step recompute everything", "It changes the prompt"], c: 0,
       why: "Evicted tokens are gone, so facts from early in the text can be forgotten. Attention sinks help keep the model stable." },
+    { q: "What problem does PagedAttention mainly solve?",
+      a: ["Memory reserved for each chat but never used", "Slow attention math", "The model forgetting old tokens", "Model weights that are too big"], c: 0,
+      why: "Without it, each chat reserves space for the maximum length up front, and most of that space sits empty. Paging hands out small blocks only as they're needed." },
   ];
   // Shuffle answers deterministically so the right one isn't always first.
   const order = (n, seed) => Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.sin(seed * 7 + a * 3) - Math.sin(seed * 7 + b * 3));

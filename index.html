@@ -159,6 +159,43 @@
   </div>
 </section>
 
+<section class="wrap" id="memory-problem">
+  <h2>The memory problem, and five ways to fix it</h2>
+  <p class="mute">A chat service keeps one KV cache per user, all on the same GPU. Pick a model, a GPU and how many people are chatting. Then switch on the fixes one at a time and watch the memory bar.</p>
+
+  <div class="mp">
+    <div>
+      <div class="mpscen">
+        <label class="f"><span>Model</span><select id="mpModel"></select><span></span></label>
+        <label class="f"><span>GPU</span>
+          <select id="mpGpu">
+            <option value="16">16 GB · T4</option>
+            <option value="24" selected>24 GB · RTX 4090</option>
+            <option value="48">48 GB · L40S</option>
+            <option value="80">80 GB · A100/H100</option>
+            <option value="160">2 × 80 GB</option>
+          </select><span></span></label>
+        <label class="f"><span>Users at once</span><input type="range" id="mpUsers" min="1" max="64" step="1" value="16"><output id="mpUsersO"></output></label>
+        <label class="f"><span>Tokens per chat</span><input type="range" id="mpTokens" min="256" max="8192" step="256" value="6000"><output id="mpTokensO"></output></label>
+      </div>
+
+      <div class="fixes" id="fixes"></div>
+      <div class="prow"><button type="button" id="mpAll">Turn on all fixes</button><button type="button" id="mpNone">Turn all off</button></div>
+      <p class="mini" id="mpMini" aria-live="polite"></p>
+    </div>
+
+    <div class="mpres" aria-live="polite">
+      <div class="verdict" id="mpVerdict"></div>
+      <div class="gbar" id="mpBar"></div>
+      <div class="gleg small" id="mpLegend"></div>
+      <div class="mpnums" id="mpNums"></div>
+      <h3 class="h3 mt">How the fixes add up</h3>
+      <div id="mpSaves" class="small"></div>
+    </div>
+  </div>
+  <p class="small mute">A simplified model: weights are fp16, and the GPU sizes are total memory. Real servers also need room for activations. The trade-offs are real, though: these are the techniques vLLM, TensorRT-LLM and SGLang use.</p>
+</section>
+
 <section class="wrap">
   <h2>Experiments to try</h2>
   <div class="tries">
@@ -168,12 +205,13 @@
     <div><b>Attention sinks</b>Switch to sinks. The first tokens stay because models lean on them heavily (StreamingLLM).</div>
     <div><b>GQA saves memory</b>In the calculator, change KV heads from 32 to 8. The cache shrinks 4×.</div>
     <div><b>Quantize it</b>Switch fp16 to int4 at 32k tokens. The cache gets 4× smaller.</div>
+    <div><b>Fix out-of-memory</b>In "The memory problem", 16 users of Llama 3 8B need 33 GB on a 24 GB GPU. Turn on one fix at a time and see which gets you under the limit.</div>
   </div>
 </section>
 
 <section class="wrap">
   <h2>Check yourself</h2>
-  <p class="mute">Five quick questions. Pick an answer to see if you're right.</p>
+  <p class="mute">Six quick questions. Pick an answer to see if you're right.</p>
   <ol class="quiz" id="quiz"></ol>
   <p id="score" class="small" aria-live="polite"></p>
 </section>

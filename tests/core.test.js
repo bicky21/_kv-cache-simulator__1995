@@ -161,3 +161,56 @@ test("presets have valid head counts", () => {
     assert.equal(m.queryHeads % m.kvHeads, 0, name);
   }
 });
+
+/* ---------------- memory problem + fixes ---------------- */
+const llama8 = { ...K.MODEL_PRESETS["Llama 3 8B"], users: 16, tokens: 6000, gpuGB: 24 };
+
+test("baseline: Llama 3 8B, 16 users on a 24 GB GPU runs out of memory", () => {
+  const p = K.memoryPlan(llama8);
+  assert.equal(p.bytesPerToken, 2 * 32 * 8 * 128 * 2); // 128 KiB per token
+  assert.equal(p.fits, false);
+  // every user reserves the full 8,192-token slot but only uses 6,000
+  assert.equal(p.wasted, 8192 - 6000);
+  assert.equal(p.kvBytes + p.wasteBytes, 16 * 8192 * p.bytesPerToken);
+});
+
+test("quantization shrinks the cache by the bytes ratio", () => {
+  const fp16 = K.memoryPlan(llama8), int4 = K.memoryPlan({ ...llama8, quant: "int4" });
+  assert.equal(fp16.kvBytes / int4.kvBytes, 4);
+  assert.throws(() => K.memoryPlan({ ...llama8, quant: "int2" }));
+});
+
+test("eviction caps tokens kept per user", () => {
+  const p = K.memoryPlan({ ...llama8, eviction: true, window: 2048, paged: true });
+  assert.equal(p.stored, 2048);
+  assert.equal(p.kvBytes, 16 * 2048 * p.bytesPerToken);
+});
+
+test("prefix caching stores the shared prompt once", () => {
+  const off = K.memoryPlan({ ...llama8, paged: true });
+  const on = K.memoryPlan({ ...llama8, paged: true, prefix: true, prefixTokens: 1000 });
+  assert.equal(off.kvBytes - on.kvBytes, (16 - 1) * 1000 * off.bytesPerToken);
+});
+
+test("offloading moves old tokens to CPU RAM", () => {
+  const p = K.memoryPlan({ ...llama8, offload: true, gpuRecent: 1024, paged: true });
+  assert.equal(p.onGpu, 1024);
+  assert.equal(p.onCpu, 6000 - 1024);
+  assert.equal(p.cpuBytes, 16 * (6000 - 1024) * p.bytesPerToken);
+});
+
+test("PagedAttention cuts reserved-but-unused memory to half a block per user", () => {
+  const p = K.memoryPlan({ ...llama8, paged: true, blockSize: 16 });
+  assert.equal(p.wasted, 8);
+  assert.ok(p.maxUsers > K.memoryPlan(llama8).maxUsers);
+});
+
+test("all five fixes together turn out-of-memory into many more users", () => {
+  const base = K.memoryPlan(llama8);
+  const all = K.memoryPlan({ ...llama8, quant: "int8", eviction: true, window: 4096,
+    prefix: true, prefixTokens: 1000, offload: true, gpuRecent: 2048, paged: true });
+  assert.equal(all.fits, true);
+  assert.ok(all.maxUsers >= base.maxUsers * 5, `${base.maxUsers} -> ${all.maxUsers}`);
+  // weights bigger than the GPU: nobody fits
+  assert.equal(K.memoryPlan({ ...K.MODEL_PRESETS["Llama 3 70B"], users: 1, tokens: 100, gpuGB: 80 }).maxUsers, 0);
+});

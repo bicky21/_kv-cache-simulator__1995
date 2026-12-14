@@ -142,11 +142,47 @@ input[type=range] { width: 100%; accent-color: var(--ink); height: 44px }
 .gpu div { display: grid; grid-template-columns: 90px minmax(0, 1fr) 76px; gap: 10px; align-items: center; font-size: 14px }
 .gpu .bar { margin: 0 }
 
+/* --- memory problem lab --- */
+.mp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; margin: 20px 0 10px }
+@media (max-width: 900px) { .mp { grid-template-columns: minmax(0, 1fr) } }
+.mpscen { margin-bottom: 14px }
+.fixes { display: grid; gap: 8px; margin-bottom: 12px }
+.fix { border: 1px solid var(--con); padding: 12px 14px }
+.fix.on { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--y) }
+.fix .top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center }
+.fix .top label { display: flex; gap: 10px; align-items: center; font-weight: 700; cursor: pointer; min-height: 44px }
+.fix input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--ink) }
+.fix select { min-height: 36px; font-size: 15px }
+.fix p { margin: 4px 0 0; font-size: 14px }
+.fix .cost { color: var(--mute) }
+.verdict { font-size: clamp(24px, 3vw, 32px); line-height: 1.15; font-weight: 500; margin-bottom: 14px }
+.verdict small { display: block; font-size: 15px; color: var(--mute); margin-top: 4px; font-weight: 400 }
+.gbar { position: relative; display: flex; height: 54px; border: 1px solid var(--ink); background: var(--con2); overflow: hidden }
+.gbar span { height: 100%; transition: width .3s }
+.gbar .wt { background: var(--ink) }
+.gbar .sh { background: var(--mute) }
+.gbar .kv { background: var(--y) }
+.gbar .ws { background: repeating-linear-gradient(45deg, var(--y) 0 6px, transparent 6px 12px) }
+.gbar .cap { position: absolute; top: -1px; bottom: -1px; width: 0; border-left: 3px dashed var(--ink) }
+.gbar .over { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(-45deg, rgba(128,128,128,.55) 0 3px, transparent 3px 9px) }
+.gleg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 14px }
+.gleg i { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 1px solid var(--ink) }
+.mpnums { display: grid; gap: 0 }
+.mpnums div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--con); font-size: 15px }
+.mpnums b { font-weight: 700 }
+.mini { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--ink); font-size: 15px }
+.mini.oom { background: repeating-linear-gradient(-45deg, rgba(128,128,128,.25) 0 3px, transparent 3px 9px) }
+@media (max-width: 600px) { .mpscen .f { grid-template-columns: 100px minmax(0, 1fr) 60px } }
+.save { display: grid; grid-template-columns: 120px minmax(0, 1fr) 80px; gap: 10px; align-items: center; padding: 4px 0 }
+.save .bar { margin: 0 }
+
 /* --- quiz + glossary --- */
 .quiz { padding-left: 1.2em; display: grid; gap: 22px; margin-top: 18px }
 .quiz p { font-weight: 500; margin: 0 0 8px }
 .opts { display: flex; flex-wrap: wrap; gap: 6px }
 .opts button { text-align: left; padding: 8px 14px }
+.opts button:disabled { opacity: 1; cursor: default }
+.opts button:disabled:not(.right):not(.wrong) { color: var(--mute); border-color: var(--con) }
 .opts button.right { background: var(--y); color: #111; border-color: #111 }
 .opts button.wrong { text-decoration: line-through; color: var(--mute) }
 .why { font-size: 14px; color: var(--mute); margin-top: 6px }

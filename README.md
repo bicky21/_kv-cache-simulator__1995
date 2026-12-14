@@ -56,6 +56,15 @@ Presets for GPT-2, Llama 2 7B and Llama 3 8B/70B. See how GQA/MQA and int8/int4 
 
 ![Memory calculator](docs/screenshots/memory-calculator.png)
 
+### The memory problem, and five ways to fix it
+16 users chatting with Llama 3 8B need **33.2 GB** on a 24 GB GPU: out of memory, and only 7 users fit.
+
+![Memory problem: out of memory](docs/screenshots/memory-problem-oom.png)
+
+Switch on **quantization, eviction, prefix caching, offloading and PagedAttention**. The memory drops to **17.2 GB**, and up to **116 users** fit. The waterfall shows how much each fix removed, and each card lists its trade-off.
+
+![Memory problem: all fixes on](docs/screenshots/memory-problem-fixed.png)
+
 ### Quiz to check your understanding
 
 ![Quiz](docs/screenshots/quiz.png)
@@ -75,6 +84,7 @@ Presets for GPT-2, Llama 2 7B and Llama 3 8B/70B. See how GQA/MQA and int8/int4 
 | **Eviction policies**: sliding window and attention sinks | How long-context systems cap memory, and what the model loses |
 | **Attention view** | The newest token's Query attending to the cached Keys |
 | **Memory calculator** with real model presets | Real cache sizes; how GQA/MQA and quantization shrink them |
+| **The memory problem lab**: many users on one GPU | Why servers run out of memory, and how quantization, eviction, prefix caching, offloading and PagedAttention fix it (with their costs) |
 | **Quiz + glossary** | Check your understanding |
 
 New to the topic? Read **[docs/CONCEPTS.md](docs/CONCEPTS.md)**, a beginner's guide in plain language.
@@ -149,7 +159,7 @@ The speedup grows with length, and so does the memory. That trade-off is what th
 ## Tests
 
 ```bash
-npm test                    # 19 JavaScript tests (Node 18+), no dependencies
+npm test                    # 26 JavaScript tests (Node 18+), no dependencies
 cd python && pytest         # 5 Python tests
 ```
 
@@ -158,6 +168,7 @@ Among other things, the tests check:
 - the cache never exceeds its budget, and eviction keeps the right tokens
 - a 2,000-token run finishes fast
 - memory sizes match known models
+- each memory fix saves exactly what it should (e.g. prefix caching saves (users − 1) × prefix tokens)
 - cached and uncached generation give the same logits
 
 CI runs both suites on every push and pull request.
