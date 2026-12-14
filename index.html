@@ -92,6 +92,17 @@
       <p class="small mute">Keys: <kbd>→</kbd> or <kbd>Space</kbd> next, <kbd>←</kbd> back.</p>
     </aside>
   </div>
+
+  <div class="live">
+    <h2 class="h3">Live graph: total K,V work as the sentence is generated</h2>
+    <div class="legend small">
+      <span><i class="sw now"></i>With cache</span>
+      <span><i class="sw ink"></i>Without cache</span>
+      <span><i class="sw ghost"></i>Where each line is heading</span>
+    </div>
+    <svg id="live" role="img" aria-label="Line graph of total computations with and without cache"></svg>
+    <p class="small" id="liveNote" aria-live="polite"></p>
+  </div>
 </main>
 
 <section class="wrap">

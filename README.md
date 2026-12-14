@@ -23,7 +23,7 @@ Step through text generation one token at a time, see which keys and values are 
 | **Type your own sentence** | Same idea on any text (up to 24 tokens) |
 | **Eviction policies**: sliding window and attention sinks | How long-context systems cap memory, and what the model loses |
 | **Attention view** | The newest token's Query attending to the cached Keys |
-| **Cost-per-step chart** | Flat cost with a cache vs rising cost without one |
+| **Live graph** + cost-per-step chart | Total work drawn as you step: a straight line with a cache vs a curve (≈n²/2) without |
 | **Memory calculator** with presets (GPT-2, Llama 2 7B, Llama 3 8B/70B) | Real cache sizes; how GQA/MQA and int8/int4 quantization shrink them |
 | **Quiz + glossary** | Check your understanding |
 

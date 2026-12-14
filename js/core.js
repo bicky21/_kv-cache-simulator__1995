@@ -123,6 +123,19 @@
     });
   }
 
+  /**
+   * Running totals after each step, for the live graph.
+   * @returns {{with:number, without:number}[]} one point per step
+   */
+  function cumulativeSeries(s) {
+    let w = 0, o = 0;
+    return s.history.map((h) => {
+      w += h.computedWith;
+      o += h.computedWithout;
+      return { with: w, without: o };
+    });
+  }
+
   /** Run a whole simulation to the end (handy for tests and charts). */
   function runToEnd(s) {
     while (!isDone(s)) s = step(s);
@@ -202,7 +215,7 @@
 
   return Object.freeze({
     MAX_TOKENS, POLICIES, SINK_TOKENS, MODEL_PRESETS,
-    tokenize, applyEviction, createState, step, isDone, runToEnd,
+    tokenize, applyEviction, createState, step, isDone, runToEnd, cumulativeSeries,
     attentionWeights, fakeVector, kvCacheBytes, attentionKind, divisors, formatBytes,
   });
 });

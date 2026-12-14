@@ -24,6 +24,7 @@
     }
     const plen = Math.min(+$("plen").value, tokens.length - 1);
     ui.states = [K.createState({ tokens, promptLength: plen, policy: $("pol").value, budget: +$("bud").value })];
+    ui.full = K.runToEnd(ui.states[0]); // the whole run, for the graph's "where it's heading" lines
     const cut = K.tokenize($("sentence").value, Infinity).length > tokens.length;
     $("promptMsg").textContent =
       `${tokens.length} tokens loaded. The first ${plen} are the prompt; the model "generates" the rest.` +
@@ -113,8 +114,57 @@
     return t;
   }
 
+  /** Live line graph: running totals with vs without cache, plus the full-run projection. */
+  function drawGraph(s) {
+    const svg = $("live");
+    const W = svg.clientWidth || 600, H = 280, L = 44, R = 64, T = 16, B = 30;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const full = K.cumulativeSeries(ui.full);
+    const cur = K.cumulativeSeries(s);
+    const n = full.length;
+    const ymax = full[n - 1].without;
+    const x = (i) => L + (n > 1 ? i / (n - 1) : 0) * (W - L - R);
+    const y = (v) => T + (1 - v / ymax) * (H - T - B);
+    const path = (pts, key) => pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join("");
+
+    let g = "";
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+      const v = Math.round(ymax * f);
+      g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>` +
+        `<text class="tx" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    }
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / 36))));
+    full.forEach((_, i) => {
+      if (i % every === 0 || i === n - 1) {
+        g += `<text class="tx" x="${x(i)}" y="${H - 8}" text-anchor="middle">${i === 0 ? "pre" : i}</text>`;
+      }
+    });
+    g += `<text class="tx" x="${W - R + 10}" y="${H - 8}">step</text>`;
+    g += `<path class="ghost" d="${path(full, "without")}"/><path class="ghost" d="${path(full, "with")}"/>`;
+
+    if (cur.length) {
+      g += `<path class="lo" d="${path(cur, "without")}"/>` +
+        `<path class="lwo" d="${path(cur, "with")}"/><path class="lw" d="${path(cur, "with")}"/>`;
+      const i = cur.length - 1, p = cur[i];
+      const yo = y(p.without), yw = y(p.with);
+      const gap = Math.abs(yw - yo) < 16 ? 16 : 0; // keep the two labels apart
+      g += `<circle class="po" cx="${x(i)}" cy="${yo}" r="5"/>` +
+        `<text class="tv" x="${x(i) + 9}" y="${yo + 4 - gap / 2}">${p.without}</text>` +
+        `<circle class="pw" cx="${x(i)}" cy="${yw}" r="5"/>` +
+        `<text class="tv" x="${x(i) + 9}" y="${yw + 4 + gap / 2}">${p.with}</text>`;
+    }
+    svg.innerHTML = g;
+
+    const last = cur[cur.length - 1];
+    $("liveNote").innerHTML = !last
+      ? `The dashed lines show where this sentence will end up: <b>${full[n - 1].with}</b> computations with the cache vs <b>${ymax}</b> without. Press <b>Next token</b> to draw the real lines.`
+      : `After ${cur.length === 1 ? "prefill" : `decode step ${cur.length - 1}`}: without a cache the model has done <b>${(last.without / last.with).toFixed(1)}×</b> more work (${last.without} vs ${last.with}). ` +
+        `The yellow line (with cache) rises by 1 per step, a straight line. The other line (no cache) rises more every step, a curve of about n²/2.`;
+  }
+
   function render() {
     const s = current();
+    drawGraph(s);
     const last = s.history[s.history.length - 1];
 
     $("toks").innerHTML = tokenRow(s);
@@ -183,6 +233,8 @@
   });
 
   newSimulation();
+  const graphResize = new ResizeObserver(() => drawGraph(current()));
+  graphResize.observe($("live"));
 
   /* ------------------------------------------------------------------ */
   /* Memory calculator                                                   */

@@ -44,6 +44,19 @@ test("totals match the closed-form formulas", () => {
   }
 });
 
+test("cumulativeSeries gives running totals that end at the final totals", () => {
+  const s = K.runToEnd(K.createState({ tokens: words(10), promptLength: 3 }));
+  const series = K.cumulativeSeries(s);
+  assert.equal(series.length, s.history.length);
+  assert.deepEqual(series[0], { with: 3, without: 3 });
+  assert.deepEqual(series.at(-1), { with: s.totalWith, without: s.totalWithout });
+  for (let i = 1; i < series.length; i++) {
+    assert.equal(series[i].with - series[i - 1].with, 1); // straight line
+    assert.ok(series[i].without - series[i - 1].without > series[i].with - series[i - 1].with);
+  }
+  assert.deepEqual(K.cumulativeSeries(K.createState({ tokens: words(3) })), []);
+});
+
 test("step on a finished simulation returns the same state", () => {
   const done = K.runToEnd(K.createState({ tokens: words(4) }));
   assert.equal(K.step(done), done);
