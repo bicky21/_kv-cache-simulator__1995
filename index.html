@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KV cache simulator</title>
+<meta name="claude:search" content="An interactive simulator for learning how the KV cache in large language models works. Type a sentence, step through token generation with the cache on or off, undo steps, try sliding-window and attention-sink eviction, calculate cache memory for real model sizes, and test yourself with a short quiz. Clean black, white and grey layout with one yellow highlight, like a technical drawing.">
+<meta name="description" content="Learn how the KV cache in LLMs works by playing with it: step through generation, compare with and without cache, try eviction policies, and size the cache for real models.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="wrap">
+  <h1>KV cache simulator</h1>
+  <p class="mute">Watch a language model write a sentence one token at a time. See which keys (K) and values (V) it computes and which it reuses, then turn the cache off to see the wasted work.</p>
+</header>
+
+<main class="wrap" id="sim">
+  <form class="prompt" id="promptForm" aria-label="Choose a sentence">
+    <label for="sentence">Sentence</label>
+    <input id="sentence" type="text" maxlength="200" value="The cat sat on the warm mat and fell asleep while the rain kept falling.">
+    <label for="plen">Prompt = first</label>
+    <select id="plen"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+    <span class="small mute">tokens</span>
+    <button type="submit">Load sentence</button>
+    <p class="small mute" id="promptMsg" role="status"></p>
+  </form>
+
+  <div class="ctrl" role="toolbar" aria-label="Simulation controls">
+    <button id="back" aria-keyshortcuts="ArrowLeft">◂ Back</button>
+    <button id="step" class="primary" aria-keyshortcuts="ArrowRight Space">Next token ▸</button>
+    <button id="play">Auto play</button>
+    <label>Speed
+      <select id="speed"><option value="1500">Slow</option><option value="900" selected>Normal</option><option value="400">Fast</option></select>
+    </label>
+    <button id="reset">Reset</button>
+    <div class="grp" role="group" aria-label="Cache mode">
+      <button id="mOn" class="on" aria-pressed="true">Cache ON</button><button id="mOff" aria-pressed="false">Cache OFF</button>
+    </div>
+    <label>Eviction
+      <select id="pol">
+        <option value="none">Keep everything</option>
+        <option value="window">Sliding window</option>
+        <option value="sinks">Attention sinks + window</option>
+      </select>
+    </label>
+    <label id="budL">Cache budget
+      <select id="bud"><option>3</option><option>4</option><option selected>6</option><option>8</option><option>12</option></select>
+    </label>
+  </div>
+
+  <div class="sim">
+    <div>
+      <div class="toks" id="toks" aria-label="Tokens"></div>
+      <div class="legend small">
+        <span><i class="sw now"></i>K,V computed this step</span>
+        <span><i class="sw cached"></i>Reused from cache</span>
+        <span><i class="sw gone"></i>Evicted</span>
+        <span><i class="sw fut"></i>Not generated yet</span>
+      </div>
+      <div class="cachebox">
+        <h2 class="h3" id="cTitle">The KV cache</h2>
+        <p class="small mute" id="cSub"></p>
+        <div class="cols" id="cols"></div>
+        <p class="small mute">Bars on top: how much the newest token's Query attends to each token (illustrative). Below: each token's saved Key and Value vectors.</p>
+      </div>
+      <div id="say" aria-live="polite"></div>
+    </div>
+
+    <aside class="side" aria-label="Statistics">
+      <div class="row">
+        <div class="small mute">This step: tokens whose K,V were computed</div>
+        <div class="big" id="sNow">0</div>
+        <div class="small mute" id="sRead">0 read from cache</div>
+      </div>
+      <div class="row">
+        <div class="small mute">Total K,V computations so far</div>
+        <div class="small mt">With cache: <b id="tW">0</b></div>
+        <div class="bar w"><span id="bW"></span></div>
+        <div class="small mt">Without cache: <b id="tO">0</b></div>
+        <div class="bar"><span id="bO"></span></div>
+        <div class="small mute mt" id="saved"></div>
+      </div>
+      <div class="row">
+        <div class="small mute">Cache holds</div>
+        <div class="big" id="slots">0</div>
+        <div class="small mute">tokens' K and V. Memory grows with this.</div>
+      </div>
+      <p class="small mute">Keys: <kbd>→</kbd> or <kbd>Space</kbd> next, <kbd>←</kbd> back.</p>
+    </aside>
+  </div>
+</main>
+
+<section class="wrap">
+  <h2>The idea in 60 seconds</h2>
+  <div class="steps">
+    <div><b>1. One token at a time</b>An LLM writes text one token (roughly a word) at a time. To choose the next one, it looks back at everything written so far. That looking back is called attention.</div>
+    <div><b>2. Q, K and V</b>Think of a library. The new token's <em>Query</em> is the question you're asking. Each earlier token's <em>Key</em> is the label on a book's spine, and its <em>Value</em> is what's inside the book.</div>
+    <div><b>3. Old K and V never change</b>A token only looks backward, so its Key and Value are the same at every later step. Recomputing them is pure waste.</div>
+    <div><b>4. So we cache them</b>Compute each token's K and V once and store them. Each new step adds one entry and reuses the rest. The price is memory, which grows with every token.</div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Without a cache, each step costs more than the last</h2>
+  <p class="mute">Each pair of columns is one step, showing how many tokens had their K and V computed. With the cache it stays at 1 after prefill. Without it the cost keeps rising, so total work grows roughly as n².</p>
+  <div class="hist" id="hist" role="img" aria-label="Computations per step, with and without cache"></div>
+  <div class="hx" id="hx"></div>
+  <div class="legend small"><span><i class="sw now"></i>With cache</span><span><i class="sw ink"></i>Without cache</span></div>
+</section>
+
+<section class="wrap">
+  <h2>How big does the cache get on a real model?</h2>
+  <p class="mute">Pick a preset or change the numbers. Presets use each model's published config.</p>
+  <div class="calc">
+    <div>
+      <div class="presets" id="presets"></div>
+      <div id="fields"></div>
+      <label class="f"><span>KV heads</span>
+        <select id="kvh"></select><output id="kind"></output></label>
+      <label class="f"><span>Number format</span>
+        <select id="dt">
+          <option value="4">fp32 (4 bytes)</option>
+          <option value="2" selected>fp16 / bf16 (2 bytes)</option>
+          <option value="1">int8 (1 byte)</option>
+          <option value="0.5">int4 (0.5 byte)</option>
+        </select><span></span></label>
+    </div>
+    <div class="res">
+      <div class="small mute">KV cache size</div>
+      <div class="huge" id="gb">0 GB</div>
+      <div class="small mute" id="per"></div>
+      <div class="formula" id="fx"></div>
+      <div class="small mute">Share of GPU memory (cache only, before model weights)</div>
+      <div class="gpu" id="gpu"></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Experiments to try</h2>
+  <div class="tries">
+    <div><b>See the waste</b>Run the whole sentence with the cache ON, then OFF. Compare the two totals.</div>
+    <div><b>Prefill vs decode</b>Reset and press Next once. The whole prompt is processed together. After that, it's one token per step.</div>
+    <div><b>Sliding window</b>Set the budget to 4. Old tokens drop out, so the model can't attend to "The cat" anymore.</div>
+    <div><b>Attention sinks</b>Switch to sinks. The first tokens stay because models lean on them heavily (StreamingLLM).</div>
+    <div><b>GQA saves memory</b>In the calculator, change KV heads from 32 to 8. The cache shrinks 4×.</div>
+    <div><b>Quantize it</b>Switch fp16 to int4 at 32k tokens. The cache gets 4× smaller.</div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Check yourself</h2>
+  <p class="mute">Five quick questions. Pick an answer to see if you're right.</p>
+  <ol class="quiz" id="quiz"></ol>
+  <p id="score" class="small" aria-live="polite"></p>
+</section>
+
+<section class="wrap">
+  <h2>Glossary</h2>
+  <div class="gloss" id="gloss"></div>
+</section>
+
+<footer class="wrap small mute">
+  <p>The attention weights and K/V bars are made up to illustrate the idea. Computation counts and the memory formula are exact. Tokens here are whole words; real models split text into sub-word pieces.</p>
+  <p>Open source under the MIT License.</p>
+</footer>
+
+<noscript><p class="wrap">This simulator needs JavaScript turned on.</p></noscript>
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

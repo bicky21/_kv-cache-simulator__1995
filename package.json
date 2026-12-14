@@ -1,0 +1,12 @@
+{
+  "name": "kv-cache-simulator",
+  "version": "1.0.0",
+  "description": "Interactive simulator for learning how the KV cache in LLMs works",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "start": "python3 -m http.server 8000"
+  },
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,128 @@
+/* KV Cache Simulator styles. Palette: white / black / concrete grey + one safety-yellow highlight. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #1a1a19);
+  --ink: light-dark(#111, #f1f1ec);
+  --mute: light-dark(#5e5e5a, #a3a39c);
+  --con: light-dark(#d8d8d4, #3a3a35);
+  --con2: light-dark(#efefec, #262624);
+  --y: #ffe600;
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 "Hanken Grotesk", system-ui, sans-serif; overflow-x: clip }
+h1, h2 { font-weight: 500; line-height: 1.05; margin: 0 }
+h1 { font-size: clamp(32px, 5vw, 48px) }
+h2 { font-size: clamp(26px, 3.4vw, 34px) }
+.h3 { font-size: 16px; font-weight: 700; margin: 0 0 4px }
+p { margin: .4em 0; max-width: 70ch }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px) }
+section { padding: 40px clamp(16px, 4vw, 40px); border-top: 1px solid var(--ink) }
+header { padding-top: 28px; padding-bottom: 20px }
+footer { padding-top: 24px; padding-bottom: 48px; border-top: 1px solid var(--ink) }
+.mute { color: var(--mute) }
+.small { font-size: 14px }
+.mt { margin-top: 8px }
+kbd { font: inherit; border: 1px solid var(--con); padding: 0 5px }
+
+button, select, input[type=text] {
+  font: inherit; font-size: 16px; min-height: 44px; padding: 0 14px;
+  border: 1px solid var(--ink); background: var(--bg); color: var(--ink); border-radius: 0;
+}
+button { cursor: pointer }
+button:disabled { opacity: .4; cursor: not-allowed }
+button.on { background: var(--ink); color: var(--bg) }
+button.primary { background: var(--y); color: #111; border-color: #111; font-weight: 700 }
+:focus-visible { outline: 3px solid var(--y); outline-offset: 2px }
+
+/* --- prompt + controls --- */
+.prompt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }
+.prompt input { flex: 1 1 280px }
+.prompt p { flex-basis: 100%; margin: 0; min-height: 1.4em }
+.ctrl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px }
+.ctrl label { display: flex; gap: 8px; align-items: center; font-size: 14px }
+.grp { display: flex }
+.grp button + button { border-left: 0 }
+
+/* --- simulator --- */
+.sim { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; padding-bottom: 40px }
+@media (max-width: 900px) { .sim { grid-template-columns: minmax(0, 1fr) } }
+.toks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px }
+.tk { display: flex; flex-direction: column; align-items: center; gap: 2px }
+.tk b { font-weight: 500; padding: 8px 10px; border: 1px solid var(--ink); min-width: 44px; text-align: center; transition: background .25s }
+.tk i { font-style: normal; font-size: 12px; color: var(--mute); white-space: nowrap }
+.tk.fut b { border-style: dashed; color: var(--mute); border-color: var(--con) }
+.tk.now b { background: var(--y); color: #111 }
+.tk.cached b { background: var(--con) }
+.tk.gone b { text-decoration: line-through; color: var(--mute); border-style: dashed }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0 16px }
+.sw { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 1px solid var(--ink) }
+.sw.now { background: var(--y); border-color: #111 }
+.sw.cached { background: var(--con) }
+.sw.gone { border-style: dashed }
+.sw.fut { border-style: dashed; border-color: var(--con) }
+.sw.ink { background: var(--ink) }
+
+.cachebox { border: 1px solid var(--ink); padding: 16px }
+.cols { display: flex; gap: 6px; overflow-x: auto; padding: 12px 0 8px; align-items: flex-end; min-height: 60px }
+.col { flex: none; width: 56px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; text-align: center }
+.col b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.vec { display: flex; gap: 2px; height: 34px; align-items: flex-end; padding: 3px; background: var(--con2) }
+.vec span { flex: 1; background: var(--ink) }
+.col.new .vec { background: var(--y) }
+.col.new .vec span { background: #111 }
+.att { height: 70px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--ink) }
+.att span { width: 60%; background: var(--ink) }
+.att small { font-size: 11px; color: var(--mute) }
+.col em { font-style: normal; color: var(--mute); font-size: 11px }
+#say { font-size: 15px; padding: 14px; background: var(--con2); margin-top: 14px; min-height: 96px }
+
+.side .big { font-size: 44px; line-height: 1; font-weight: 500 }
+.side .row { padding: 14px 0; border-bottom: 1px solid var(--con) }
+.side .row:first-child { padding-top: 0 }
+.bar { height: 14px; background: var(--con2); margin: 6px 0 2px }
+.bar span { display: block; height: 100%; width: 0; background: var(--ink); transition: width .3s }
+.bar.w span { background: var(--y); outline: 1px solid #111 }
+
+/* --- explainer steps / experiments --- */
+.steps, .tries { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 18px; border-top: 1px solid var(--con) }
+.steps div, .tries div { padding: 16px 16px 16px 0; border-bottom: 1px solid var(--con) }
+.steps b, .tries b { display: block; margin-bottom: 4px }
+
+/* --- history chart --- */
+.hist { display: flex; gap: 4px; align-items: flex-end; height: 180px; border-bottom: 1px solid var(--ink); margin-top: 20px; overflow-x: auto }
+.hc { flex: 1 0 24px; display: flex; gap: 2px; align-items: flex-end; height: 100% }
+.hc span { flex: 1; background: var(--ink) }
+.hc span.w { background: var(--y); outline: 1px solid #111 }
+.hx { display: flex; gap: 4px; font-size: 12px; color: var(--mute); overflow: hidden }
+.hx span { flex: 1 0 24px; text-align: center }
+.hist:empty::after { content: "Press Next token to start."; color: var(--mute); align-self: center; margin: auto }
+
+/* --- memory calculator --- */
+.calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; margin-top: 20px }
+@media (max-width: 800px) { .calc { grid-template-columns: minmax(0, 1fr) } }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px }
+.f { display: grid; grid-template-columns: 130px minmax(0, 1fr) 76px; gap: 10px; align-items: center; padding: 4px 0 }
+.f output { text-align: right; font-weight: 700 }
+input[type=range] { width: 100%; accent-color: var(--ink); height: 44px }
+.huge { font-size: clamp(44px, 7vw, 72px); line-height: 1; font-weight: 500 }
+.formula { font-size: 14px; padding: 12px; background: var(--con2); margin: 14px 0; overflow-wrap: anywhere }
+.gpu { display: grid; gap: 8px; margin-top: 10px }
+.gpu div { display: grid; grid-template-columns: 90px minmax(0, 1fr) 76px; gap: 10px; align-items: center; font-size: 14px }
+.gpu .bar { margin: 0 }
+
+/* --- quiz + glossary --- */
+.quiz { padding-left: 1.2em; display: grid; gap: 22px; margin-top: 18px }
+.quiz p { font-weight: 500; margin: 0 0 8px }
+.opts { display: flex; flex-wrap: wrap; gap: 6px }
+.opts button { text-align: left; padding: 8px 14px }
+.opts button.right { background: var(--y); color: #111; border-color: #111 }
+.opts button.wrong { text-decoration: line-through; color: var(--mute) }
+.why { font-size: 14px; color: var(--mute); margin-top: 6px }
+.gloss { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 32px; margin-top: 16px }
+.gloss details { border-bottom: 1px solid var(--con); padding: 10px 0 }
+.gloss summary { cursor: pointer; font-weight: 500; min-height: 28px }

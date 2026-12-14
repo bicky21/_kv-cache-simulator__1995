@@ -1,0 +1,128 @@
+// Unit tests for js/core.js. Run with:  npm test   (or: node --test "tests/*.test.js")
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const K = require("../js/core.js");
+
+const words = (n) => Array.from({ length: n }, (_, i) => "w" + i);
+
+test("tokenize splits words and punctuation, and respects the limit", () => {
+  assert.deepEqual(K.tokenize("The cat sat."), ["The", "cat", "sat", "."]);
+  assert.deepEqual(K.tokenize("don't stop"), ["don't", "stop"]);
+  assert.equal(K.tokenize("a ".repeat(100)).length, K.MAX_TOKENS);
+  assert.equal(K.tokenize("a ".repeat(100), Infinity).length, 100);
+  assert.deepEqual(K.tokenize("   "), []);
+});
+
+test("prefill processes the whole prompt in one step", () => {
+  const s = K.step(K.createState({ tokens: words(8), promptLength: 3 }));
+  assert.equal(s.processed, 3);
+  assert.deepEqual([...s.lastNew], [0, 1, 2]);
+  assert.equal(s.history[0].phase, "prefill");
+  assert.equal(s.totalWith, 3);
+  assert.equal(s.totalWithout, 3);
+});
+
+test("each decode step computes 1 token with cache and all tokens without", () => {
+  let s = K.step(K.createState({ tokens: words(8), promptLength: 3 }));
+  s = K.step(s); // token 3
+  const h = s.history[1];
+  assert.equal(h.phase, "decode");
+  assert.equal(h.computedWith, 1);
+  assert.equal(h.computedWithout, 4);
+  assert.equal(h.reused, 3);
+});
+
+test("totals match the closed-form formulas", () => {
+  for (const [n, p] of [[16, 3], [10, 1], [24, 5]]) {
+    const s = K.runToEnd(K.createState({ tokens: words(n), promptLength: p }));
+    // with cache: every token computed exactly once
+    assert.equal(s.totalWith, n);
+    // without cache: prefill p, then (p+1) + (p+2) + ... + n
+    const expected = p + ((n * (n + 1)) / 2 - (p * (p + 1)) / 2);
+    assert.equal(s.totalWithout, expected);
+    assert.equal(s.history.length, n - p + 1);
+  }
+});
+
+test("step on a finished simulation returns the same state", () => {
+  const done = K.runToEnd(K.createState({ tokens: words(4) }));
+  assert.equal(K.step(done), done);
+  assert.ok(K.isDone(done));
+});
+
+test("states are immutable, so undo is safe", () => {
+  const a = K.createState({ tokens: words(5) });
+  const b = K.step(a);
+  assert.equal(a.processed, 0);
+  assert.notEqual(a, b);
+  assert.ok(Object.isFrozen(b) && Object.isFrozen(b.cache));
+});
+
+test("eviction: none keeps everything", () => {
+  assert.deepEqual(K.applyEviction([0, 1, 2, 3, 4], "none", 2), [0, 1, 2, 3, 4]);
+});
+
+test("eviction: sliding window keeps the most recent tokens", () => {
+  assert.deepEqual(K.applyEviction([0, 1, 2, 3, 4, 5], "window", 3), [3, 4, 5]);
+  assert.deepEqual(K.applyEviction([0, 1], "window", 3), [0, 1]);
+});
+
+test("eviction: sinks keeps the first tokens plus a recent window", () => {
+  assert.deepEqual(K.applyEviction([0, 1, 2, 3, 4, 5, 6], "sinks", 4), [0, 1, 5, 6]);
+});
+
+test("cache never exceeds the budget during a run", () => {
+  for (const policy of ["window", "sinks"]) {
+    let s = K.createState({ tokens: words(20), promptLength: 3, policy, budget: 5 });
+    while (!K.isDone(s)) {
+      s = K.step(s);
+      assert.ok(s.cache.length <= 5, `${policy}: ${s.cache.length} > 5`);
+    }
+    if (policy === "sinks") assert.deepEqual(s.cache.slice(0, 2), [0, 1]);
+  }
+});
+
+test("unknown policy throws", () => {
+  assert.throws(() => K.applyEviction([1], "random", 2));
+  assert.throws(() => K.createState({ tokens: words(3), policy: "random" }));
+  assert.throws(() => K.createState({ tokens: ["one"] }));
+});
+
+test("attention weights are a probability distribution", () => {
+  const w = K.attentionWeights(9, [0, 3, 5, 9]);
+  assert.equal(w.length, 4);
+  assert.ok(Math.abs(w.reduce((a, b) => a + b, 0) - 1) < 1e-9);
+  assert.ok(w.every((x) => x > 0));
+  assert.deepEqual(K.attentionWeights(3, []), []);
+});
+
+test("kvCacheBytes matches known model sizes", () => {
+  // Llama 2 7B, 4096 tokens, fp16: 2 * 32 * 32 * 128 * 4096 * 2 = 2 GiB
+  assert.equal(K.kvCacheBytes({ layers: 32, kvHeads: 32, headDim: 128, tokens: 4096 }), 2 * 1024 ** 3);
+  // Llama 3 8B (GQA, 8 KV heads) is 4x smaller per token
+  const mha = K.kvCacheBytes({ layers: 32, kvHeads: 32, headDim: 128, tokens: 1 });
+  const gqa = K.kvCacheBytes({ layers: 32, kvHeads: 8, headDim: 128, tokens: 1 });
+  assert.equal(mha / gqa, 4);
+  assert.throws(() => K.kvCacheBytes({ layers: 0, kvHeads: 8, headDim: 128, tokens: 1 }));
+});
+
+test("attentionKind and divisors", () => {
+  assert.equal(K.attentionKind(32, 32), "MHA");
+  assert.equal(K.attentionKind(32, 8), "GQA");
+  assert.equal(K.attentionKind(32, 1), "MQA");
+  assert.throws(() => K.attentionKind(32, 5));
+  assert.deepEqual(K.divisors(12), [1, 2, 3, 4, 6, 12]);
+});
+
+test("formatBytes", () => {
+  assert.equal(K.formatBytes(500), "500 B");
+  assert.equal(K.formatBytes(2048), "2.0 KB");
+  assert.equal(K.formatBytes(7.56e6), "7.6 MB");
+  assert.equal(K.formatBytes(2.147e9), "2.15 GB");
+});
+
+test("presets have valid head counts", () => {
+  for (const [name, m] of Object.entries(K.MODEL_PRESETS)) {
+    assert.equal(m.queryHeads % m.kvHeads, 0, name);
+  }
+});
