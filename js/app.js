@@ -235,6 +235,7 @@
         ? "Each column is one token. Yellow = added this step, grey = reused."
         : `Nothing is stored. All ${fmt(s.processed)} tokens' K and V were just computed again, then thrown away.`;
     $("cols").innerHTML = s.processed ? cacheColumns(s) : "";
+    $("cols").scrollLeft = $("cols").scrollWidth; // keep the newest (yellow) column in view
     $("say").innerHTML = explanation(s);
 
     // stats

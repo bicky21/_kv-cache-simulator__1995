@@ -2,56 +2,106 @@
 
 **Learn how the KV cache in large language models works by playing with it.**
 
-Step through text generation one token at a time, see which keys and values are computed and which are reused, turn the cache off to see the wasted work, try eviction policies, and size the cache for real models like Llama 3.
+Step through text generation one token at a time, see which keys and values are computed and which are reused, turn the cache off to see the wasted work, try eviction policies, paste a whole page of text, and size the cache for real models like Llama 3.
 
-**▶ Live demo:** [https://bicky21.github.io/kv-cache-simulator/](https://bicky21.github.io/_kv-cache-simulator__1995/)
+### ▶ [Open the live simulator](https://bicky21.github.io/_kv-cache-simulator__1995/)
 
-![KV cache simulator screenshot](docs/screenshot.png)
-
-[![CI](https://github.com/bicky21/kv-cache-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/bicky21/kv-cache-simulator/actions/workflows/ci.yml)
+[![CI](https://github.com/bicky21/_kv-cache-simulator__1995/actions/workflows/ci.yml/badge.svg)](https://github.com/bicky21/_kv-cache-simulator__1995/actions/workflows/ci.yml)
+[![Deploy](https://github.com/bicky21/_kv-cache-simulator__1995/actions/workflows/pages.yml/badge.svg)](https://bicky21.github.io/_kv-cache-simulator__1995/)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![No build step](https://img.shields.io/badge/build-none%20needed-brightgreen.svg)
 
+[![KV cache simulator](docs/screenshots/simulator.png)](https://bicky21.github.io/_kv-cache-simulator__1995/)
+
 ---
+
+## Contents
+
+- [Screenshots](#screenshots)
+- [What you can do](#what-you-can-do)
+- [Run it locally](#run-it-locally)
+- [Project structure](#project-structure)
+- [Python reference implementation](#python-reference-implementation)
+- [Tests](#tests)
+- [Further reading](#further-reading)
+
+## Screenshots
+
+### Turn the cache OFF and see the waste
+Without a cache, every step recomputes K and V for **all** tokens: 11 in this one step, and 63 in total vs 11 with the cache.
+
+![Cache off](docs/screenshots/cache-off.png)
+
+### Paste a whole page of text (up to 2,000 tokens)
+Long texts switch to a compact, auto-scrolling token view. Use **+10**, **Run to end** or **Turbo** speed.
+
+![Long text](docs/screenshots/long-text.png)
+
+### Live graph: a straight line vs a curve
+Total work with a cache grows by 1 per step. Without it, it grows by about n²/2. The dashed lines show where each one is heading.
+
+![Live graph](docs/screenshots/live-graph.png)
+
+### Eviction: attention sinks + sliding window
+With a budget of 4, the first tokens ("attention sinks") stay and old middle tokens are evicted. The model can't attend to them anymore.
+
+![Attention sinks eviction](docs/screenshots/eviction-sinks.png)
+
+### Cost per step
+
+![Cost per step chart](docs/screenshots/cost-per-step.png)
+
+### Memory calculator for real models
+Presets for GPT-2, Llama 2 7B and Llama 3 8B/70B. See how GQA/MQA and int8/int4 shrink the cache, and whether it fits on an 8, 24 or 80 GB GPU.
+
+![Memory calculator](docs/screenshots/memory-calculator.png)
+
+### Quiz to check your understanding
+
+![Quiz](docs/screenshots/quiz.png)
+
+### Works on phones, in light and dark mode
+
+<img src="docs/screenshots/mobile-dark.png" alt="Mobile, dark mode" width="320">
 
 ## What you can do
 
 | Feature | What it teaches |
 |---|---|
-| **Step-by-step generation** (next, back, auto play) | Prefill vs decode, and how the cache grows one token at a time |
+| **Step-by-step generation** (next, +10, run to end, back, auto play) | Prefill vs decode, and how the cache grows one token at a time |
 | **Cache ON / OFF** | Why recomputing old keys and values is wasteful (total work grows as n² without a cache) |
-| **Paste any text, even a full page** (up to 2,000 tokens) | See how the gap explodes on long texts, with +10, Run to end and Turbo speed |
+| **Paste any text, even a full page** (up to 2,000 tokens) | How the gap explodes on long texts |
+| **Live graph** + cost-per-step chart | Total work drawn as you step: a straight line with a cache vs a curve (≈n²/2) without |
 | **Eviction policies**: sliding window and attention sinks | How long-context systems cap memory, and what the model loses |
 | **Attention view** | The newest token's Query attending to the cached Keys |
-| **Live graph** + cost-per-step chart | Total work drawn as you step: a straight line with a cache vs a curve (≈n²/2) without |
-| **Memory calculator** with presets (GPT-2, Llama 2 7B, Llama 3 8B/70B) | Real cache sizes; how GQA/MQA and int8/int4 quantization shrink them |
+| **Memory calculator** with real model presets | Real cache sizes; how GQA/MQA and quantization shrink them |
 | **Quiz + glossary** | Check your understanding |
 
 New to the topic? Read **[docs/CONCEPTS.md](docs/CONCEPTS.md)**, a beginner's guide in plain language.
+
+**Keyboard:** `→` or `Space` = next token, `←` = back, `Ctrl + Enter` in the text box = load text.
 
 ## Run it locally
 
 No install or build step. It's plain HTML, CSS and JavaScript.
 
 ```bash
-git clone https://github.com/bicky21/kv-cache-simulator.git
-cd kv-cache-simulator
+git clone https://github.com/bicky21/_kv-cache-simulator__1995.git
+cd _kv-cache-simulator__1995
 # Option 1: just open index.html in your browser (double-click works)
 # Option 2: serve it
 python3 -m http.server 8000   # then open http://localhost:8000
 ```
 
-**Keyboard:** `→` or `Space` = next token, `←` = back.
-
 ## Project structure
 
 ```
-kv-cache-simulator/
+_kv-cache-simulator__1995/
 ├── index.html              # page layout
 ├── css/style.css           # styles (light + dark mode)
 ├── js/
 │   ├── core.js             # pure simulation logic (no DOM): tested
-│   └── app.js              # UI: reads controls, draws state
+│   └── app.js              # UI: reads controls, draws state and graphs
 ├── tests/core.test.js      # unit tests for core.js (Node's built-in test runner)
 ├── python/
 │   ├── kv_cache_demo.py    # tiny GPT in NumPy with a real KV cache + benchmark
@@ -59,14 +109,19 @@ kv-cache-simulator/
 │   └── requirements.txt
 ├── docs/
 │   ├── CONCEPTS.md         # beginner's guide to KV caching
-│   └── *.png               # screenshots / benchmark chart
-└── .github/workflows/      # CI tests + GitHub Pages deploy
+│   ├── screenshots/        # images used in this README
+│   └── python-benchmark.png
+└── .github/workflows/
+    ├── ci.yml              # runs all tests on every push / pull request
+    └── pages.yml           # deploys the site to GitHub Pages
 ```
 
 **Design choices**
 - **Logic is separate from UI.** `core.js` holds pure functions with immutable state objects. That makes it easy to test, and "Back" is simply going to the previous state.
+- **Fast on long texts.** A full 2,000-token run takes about 0.16 s. Token chips are updated in place instead of being rebuilt, and long charts are grouped into at most 120 bars.
 - **No framework, no bundler.** Anyone can read the code and open it in a browser.
-- **Honest about what's real:** computation counts and the memory formula are exact. The attention weights and K/V bars are illustrative (there's no real model in the browser). The Python demo uses a real one.
+- **No stale files after an update.** The deploy workflow stamps the CSS and JS links with the commit id (`style.css?v=abc1234`).
+- **Honest about what's real.** Computation counts and the memory formula are exact. The attention weights and K/V bars are illustrative, because there's no real model in the browser. The Python demo uses a real one.
 
 ## Python reference implementation
 
@@ -94,11 +149,18 @@ The speedup grows with length, and so does the memory. That trade-off is what th
 ## Tests
 
 ```bash
-npm test                    # JavaScript core logic (Node 18+), no dependencies
-cd python && pytest         # NumPy reference implementation
+npm test                    # 19 JavaScript tests (Node 18+), no dependencies
+cd python && pytest         # 5 Python tests
 ```
 
-The tests check, among other things, that the totals match closed-form formulas, that the cache never exceeds its budget, that eviction keeps the right tokens, that memory sizes match known models, and that cached and uncached generation give the same logits. CI runs both suites on every push and pull request.
+Among other things, the tests check:
+- totals match closed-form formulas
+- the cache never exceeds its budget, and eviction keeps the right tokens
+- a 2,000-token run finishes fast
+- memory sizes match known models
+- cached and uncached generation give the same logits
+
+CI runs both suites on every push and pull request.
 
 ## Deploy your own copy
 
