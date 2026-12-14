@@ -104,7 +104,7 @@ The tests check, among other things, that the totals match closed-form formulas,
 
 1. Fork this repo.
 2. Go to **Settings → Pages → Source: GitHub Actions**.
-3. Push to `main`. The `pages.yml` workflow publishes the site.
+3. Push to `master`. The `pages.yml` workflow publishes the site.
 
 ## Ideas for contributions
 
