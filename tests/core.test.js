@@ -220,3 +220,11 @@ test("memoryPlan uses the real weight file size when given", () => {
   assert.equal(K.memoryPlan(base).weights, 8.03e9 * 2);                        // fp16 assumption
   assert.equal(K.memoryPlan({ ...base, weightBytes: 4.9e9 }).weights, 4.9e9);  // e.g. a Q4 file
 });
+
+test("matches llama.cpp: Llama 3.2 3B, 4,096-token context = 448 MiB of fp16 KV cache", () => {
+  // From a real Ollama 0.40.22 log:
+  //   llama_kv_cache: size = 448.00 MiB (4096 cells, 28 layers) K (f16): 224.00 MiB, V (f16): 224.00 MiB
+  const bytes = K.kvCacheBytes({ layers: 28, kvHeads: 8, headDim: 128, tokens: 4096 });
+  assert.equal(bytes, 448 * 1024 * 1024);
+  assert.equal(K.attentionKind(24, 8), "GQA");
+});

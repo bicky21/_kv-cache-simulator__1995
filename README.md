@@ -20,6 +20,7 @@ Step through text generation one token at a time, see which keys and values are 
 - [Screenshots](#screenshots)
 - [What you can do](#what-you-can-do)
 - [Try it with your own model (Ollama)](#try-it-with-your-own-model-ollama)
+- [Checked against a real model](#checked-against-a-real-model)
 - [Run it locally](#run-it-locally)
 - [Project structure](#project-structure)
 - [Python reference implementation](#python-reference-implementation)
@@ -131,6 +132,21 @@ Then open the [live simulator's Ollama section](https://bicky21.github.io/_kv-ca
 
 > **Try the real quantization fix:** set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` (about half the KV memory) or `q4_0` (about a quarter) the same way, and restart Ollama.
 
+
+## Checked against a real model
+
+The simulator's numbers were checked against a real run: **Ollama 0.40.22** with **Llama 3.2 3B Instruct** (Q4_K_M) on an Intel Core i5-1235U laptop, CPU only.
+
+| What | The simulator says | Ollama / llama.cpp log says |
+|---|---|---|
+| KV cache for a 4,096-token context | 2 × 28 layers × 8 KV heads × 128 head size × 4,096 tokens × 2 bytes = **448 MiB** (469.8 MB) | `llama_kv_cache: size = 448.00 MiB (4096 cells, 28 layers) K (f16): 224.00 MiB, V (f16): 224.00 MiB` |
+| Model shape | 28 layers, 24 query heads, 8 KV heads (GQA, 3 query heads per KV head), head size 128 | `n_layer = 28`, `n_head = 24`, `n_head_kv = 8`, `n_gqa = 3`, `n_embd_head_k = 128` |
+| Prefill vs decode | Prefill processes the prompt in parallel, so it's faster per token | Prompt: **56.8 tokens/s**; generating: **10.7 tokens/s** (about 5× slower per token) |
+| Prefix caching | A repeated prompt start is reused from the KV cache | `cached n_tokens = 15`: 15 of the 16 prompt tokens were reused, and only 1 was computed |
+
+The KV-cache formula matches llama.cpp **exactly**. A test (`tests/core.test.js`) checks this case, so it stays correct.
+
+Also visible in the log: Ollama chose a **4,096-token context** (`default_num_ctx=4096`) even though the model supports 131,072. Reserving the full context would need 14 GiB for the KV cache alone, which is the memory problem this simulator is about.
 
 ## Run it locally
 
