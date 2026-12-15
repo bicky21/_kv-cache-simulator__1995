@@ -214,3 +214,9 @@ test("all five fixes together turn out-of-memory into many more users", () => {
   // weights bigger than the GPU: nobody fits
   assert.equal(K.memoryPlan({ ...K.MODEL_PRESETS["Llama 3 70B"], users: 1, tokens: 100, gpuGB: 80 }).maxUsers, 0);
 });
+
+test("memoryPlan uses the real weight file size when given", () => {
+  const base = { ...K.MODEL_PRESETS["Llama 3 8B"], users: 1, tokens: 1000, gpuGB: 24 };
+  assert.equal(K.memoryPlan(base).weights, 8.03e9 * 2);                        // fp16 assumption
+  assert.equal(K.memoryPlan({ ...base, weightBytes: 4.9e9 }).weights, 4.9e9);  // e.g. a Q4 file
+});

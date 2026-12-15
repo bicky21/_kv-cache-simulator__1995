@@ -176,6 +176,32 @@ input[type=range] { width: 100%; accent-color: var(--ink); height: 44px }
 .save { display: grid; grid-template-columns: 120px minmax(0, 1fr) 80px; gap: 10px; align-items: center; padding: 4px 0 }
 .save .bar { margin: 0 }
 
+/* --- ollama --- */
+.ol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; margin-top: 10px }
+@media (max-width: 900px) { .ol { grid-template-columns: minmax(0, 1fr) } }
+.olsteps { padding-left: 1.3em; margin: 0; display: grid; gap: 14px }
+.olsteps pre { background: var(--con2); padding: 10px 12px; margin: 8px 0 4px; overflow-x: auto; font-size: 14px; line-height: 1.5 }
+.tabs { display: flex; flex-wrap: wrap; margin-top: 8px }
+.tabs button { min-height: 36px; font-size: 14px; padding: 0 12px }
+.tabs button + button { border-left: 0 }
+#olCopy { min-height: 36px; font-size: 14px }
+.tip { margin-top: 18px; border-left: 4px solid var(--y); padding-left: 12px }
+.olconn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }
+.olconn label { font-weight: 600; font-size: 14px; width: 100% }
+.olconn input { flex: 1 1 220px }
+.olconn select { flex: 1 1 200px }
+.olbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px }
+#olStatus { font-size: 15px; margin-bottom: 12px }
+#olStatus ul { margin: 6px 0 0; padding-left: 1.2em }
+.olwarn { border: 2px solid var(--ink); box-shadow: inset 6px 0 0 var(--y); padding: 12px 14px 12px 20px; max-width: none }
+.olcard { border: 1px solid var(--ink); padding: 16px }
+.olcard .big { font-size: clamp(28px, 4vw, 40px); line-height: 1.05; font-weight: 500; margin: 2px 0 8px }
+.olcard .rows div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--con); font-size: 15px }
+.olcard .runs { display: grid; gap: 10px; margin: 12px 0 }
+.olcard .run { display: grid; grid-template-columns: 110px minmax(0, 1fr) 96px; gap: 10px; align-items: center; font-size: 15px }
+.olcard .run .bar { margin: 0; height: 22px }
+.olcard .prow { margin-top: 12px }
+
 /* --- quiz + glossary --- */
 .quiz { padding-left: 1.2em; display: grid; gap: 22px; margin-top: 18px }
 .quiz p { font-weight: 500; margin: 0 0 8px }

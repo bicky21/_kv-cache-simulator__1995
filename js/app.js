@@ -324,13 +324,18 @@
   const FIELDS = [
     { key: "layers", label: "Layers", min: 1, max: 128, step: 1 },
     { key: "queryHeads", label: "Query heads", min: 1, max: 128, step: 1 },
-    { key: "headDim", label: "Head size", min: 32, max: 256, step: 32 },
+    { key: "headDim", label: "Head size", min: 32, max: 512, step: 32 },
     { key: "tokens", label: "Context (tokens)", min: 256, max: 131072, step: 256 },
     { key: "batch", label: "Batch (users)", min: 1, max: 64, step: 1 },
   ];
-  let M = { ...K.MODEL_PRESETS["Llama 3 8B"], batch: 1 };
+  // Built-in presets, plus a model loaded from Ollama (see the Ollama section)
+  const MODELS = { ...K.MODEL_PRESETS };
+  let M = { ...MODELS["Llama 3 8B"], batch: 1 };
 
-  $("presets").innerHTML = Object.keys(K.MODEL_PRESETS).map((name) => `<button type="button" data-p="${esc(name)}">${esc(name)}</button>`).join("");
+  function renderPresets() {
+    $("presets").innerHTML = Object.keys(MODELS).map((name) => `<button type="button" data-p="${esc(name)}">${esc(name)}</button>`).join("");
+  }
+  renderPresets();
   $("fields").innerHTML = FIELDS.map((f) =>
     `<label class="f"><span>${f.label}</span><input type="range" id="r_${f.key}" min="${f.min}" max="${f.max}" step="${f.step}"><output id="o_${f.key}"></output></label>`).join("");
 
@@ -363,7 +368,7 @@
   $("dt").addEventListener("change", calc);
   $("presets").addEventListener("click", (e) => {
     const p = e.target.dataset && e.target.dataset.p;
-    if (p) { M = { ...K.MODEL_PRESETS[p], batch: M.batch }; calc(); }
+    if (p) { M = { ...MODELS[p], batch: M.batch }; calc(); }
   });
   calc();
 
@@ -396,8 +401,11 @@
     prefix: false, prefixTokens: 1000, offload: false, gpuRecent: 1024, paged: false };
   const GB = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : K.formatBytes(Math.round(b)));
 
-  $("mpModel").innerHTML = Object.keys(K.MODEL_PRESETS).map((n) =>
-    `<option${n === mp.model ? " selected" : ""}>${esc(n)}</option>`).join("");
+  function renderModelOptions() {
+    $("mpModel").innerHTML = Object.keys(MODELS).map((n) =>
+      `<option${n === mp.model ? " selected" : ""}>${esc(n)}</option>`).join("");
+  }
+  renderModelOptions();
   $("fixes").innerHTML = FIXES.map((f) =>
     `<div class="fix" id="fx_${f.key}"><div class="top">` +
     `<label><input type="checkbox" data-fix="${f.key}">${f.name}</label>` +
@@ -406,7 +414,7 @@
     `</div><p>${f.how}</p><p class="cost">${f.cost}</p></div>`).join("");
 
   function planFor(state) {
-    const m = K.MODEL_PRESETS[state.model];
+    const m = MODELS[state.model];
     return K.memoryPlan({
       ...m, users: state.users, tokens: state.tokens, gpuGB: state.gpu,
       quant: state.quant ? state.quantVal : "fp16",
@@ -417,7 +425,7 @@
   }
 
   function renderMemory() {
-    const m = K.MODEL_PRESETS[mp.model];
+    const m = MODELS[mp.model];
     const tk = $("mpTokens");
     tk.max = m.maxContext;
     if (mp.tokens > m.maxContext) mp.tokens = m.maxContext;
@@ -467,7 +475,7 @@
       : `<b>Now:</b> out of memory (${GB(p.total)} needed, ${mp.gpu} GB available) · ${users(p.maxUsers)} users fit`;
 
     const rows = [
-      ["Model weights (fp16)", GB(p.weights)],
+      [MODELS[mp.model].weightBytes ? `Model weights (your file${MODELS[mp.model].quantization ? ", " + esc(MODELS[mp.model].quantization) : ""})` : "Model weights (fp16)", GB(p.weights)],
       [`KV cache: ${mp.users} users × ${fmt(p.onGpu)} tokens`, GB(userKv)],
       ...(p.sharedBytes ? [[`Shared prefix: ${fmt(p.shared)} tokens, stored once`, GB(p.sharedBytes)]] : []),
       ...(p.wasteBytes ? [[`Reserved but unused: ${fmt(p.wasted)} tokens per user`, GB(p.wasteBytes)]] : []),
@@ -516,6 +524,188 @@
   $("mpAll").addEventListener("click", () => { FIXES.forEach((f) => (mp[f.key] = true)); renderMemory(); });
   $("mpNone").addEventListener("click", () => { FIXES.forEach((f) => (mp[f.key] = false)); renderMemory(); });
   renderMemory();
+
+  /* ------------------------------------------------------------------ */
+  /* Ollama: a real model's KV cache                                     */
+  /* ------------------------------------------------------------------ */
+  const OL = window.KVOllama;
+  const LIVE_SITE = "https://bicky21.github.io/_kv-cache-simulator__1995/#ollama";
+  const origin = location.origin;
+  const isLocalPage = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const isFilePage = location.protocol === "file:";
+  const inClaude = /claude/i.test(location.hostname);
+  const TEST_TEXT = (SAMPLE + " ").repeat(3).trim(); // a long prompt, so caching is easy to see
+  let olClient = null, olModels = [];
+
+  if (inClaude) {
+    $("olInClaude").hidden = false;
+    $("olInClaude").innerHTML = `Pages inside Claude can't reach your computer, so connecting won't work here. ` +
+      `Open the <a href="${LIVE_SITE}">live simulator</a> to use this section.`;
+  }
+
+  const OS_TABS = [["linux", "Linux"], ["mac", "macOS"], ["windows", "Windows"], ["once", "Just this once"]];
+  let olOs = /Win/i.test(navigator.platform) ? "windows" : /Mac/i.test(navigator.platform) ? "mac" : "linux";
+  const olCmds = OL.originCommands(isFilePage ? "*" : origin);
+  if (isLocalPage) {
+    $("olOriginNote").innerHTML = `You opened this page from <b>${esc(origin)}</b>, which Ollama allows by default. <b>Skip this step.</b>`;
+    $("olCmdBox").hidden = true;
+  } else if (isFilePage) {
+    $("olOriginNote").innerHTML = `Easiest: serve this folder with <code>python3 -m http.server 8000</code> and open <code>http://localhost:8000</code>, which Ollama allows by default. Or allow all pages (less safe):`;
+  } else {
+    $("olOriginNote").innerHTML = `Tell Ollama to accept requests from <b>${esc(origin)}</b> (only this site, not every website):`;
+  }
+  function renderOsTabs() {
+    $("olTabs").innerHTML = OS_TABS.map(([k, label]) =>
+      `<button type="button" role="tab" data-os="${k}" class="${k === olOs ? "on" : ""}" aria-selected="${k === olOs}">${label}</button>`).join("");
+    $("olCmd").textContent = olCmds[olOs];
+  }
+  renderOsTabs();
+  $("olTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-os]");
+    if (b) { olOs = b.dataset.os; renderOsTabs(); }
+  });
+  $("olCopy").addEventListener("click", () => {
+    const done = (ok) => { $("olCopy").textContent = ok ? "Copied" : "Select and copy it"; setTimeout(() => ($("olCopy").textContent = "Copy"), 1600); };
+    try { navigator.clipboard.writeText($("olCmd").textContent).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+  });
+
+  function olError(err) {
+    const url = esc(OL.normalizeUrl($("olUrl").value));
+    if (err && err.status === 403) return `Ollama refused this page (HTTP 403). Do step 3 so it accepts <b>${esc(origin)}</b>, then restart Ollama.`;
+    if (err && err.status) return `Ollama answered with an error: ${esc(err.message)}`;
+    return `Couldn't reach Ollama at <b>${url}</b>. Check that:<ul>` +
+      `<li>Ollama is running: open <a href="${url}" target="_blank" rel="noopener">${url}</a> in a new tab. It should say "Ollama is running".</li>` +
+      (isLocalPage ? "" : `<li>this page is allowed (step 3), and you restarted Ollama afterwards.</li>`) +
+      (inClaude ? `<li>you're using the <a href="${LIVE_SITE}">live simulator</a>, not the copy inside Claude.</li>` : "") + `</ul>`;
+  }
+
+  async function olConnect() {
+    $("olConnect").disabled = true;
+    $("olStatus").textContent = "Connecting…";
+    $("olReady").hidden = true;
+    try {
+      olClient = OL.createClient({ baseUrl: $("olUrl").value });
+      const [version, models] = await Promise.all([olClient.version(), olClient.listModels()]);
+      olModels = models;
+      if (!models.length) {
+        $("olStatus").innerHTML = `Connected to Ollama ${esc(version)}, but no models are installed yet. Run <code>ollama pull llama3.2:1b</code>, then connect again.`;
+        return;
+      }
+      $("olStatus").innerHTML = `<b>Connected</b> to Ollama ${esc(version)} with ${models.length} model${models.length > 1 ? "s" : ""}.`;
+      $("olModel").innerHTML = models.map((m) =>
+        `<option value="${esc(m.name)}">${esc(m.name)}${m.size ? ` (${(m.size / 1e9).toFixed(1)} GB)` : ""}</option>`).join("");
+      $("olReady").hidden = false;
+    } catch (err) {
+      $("olStatus").innerHTML = olError(err);
+    } finally {
+      $("olConnect").disabled = false;
+    }
+  }
+
+  async function olRun(label, work) {
+    const btns = ["olShape", "olCache", "olSpeed", "olConnect", "olModel"];
+    btns.forEach((id) => ($(id).disabled = true));
+    $("olOut").innerHTML = `<p class="mute">${label}… The first run also loads the model, which can take a while.</p>`;
+    try { await work($("olModel").value); }
+    catch (err) { $("olOut").innerHTML = `<p>${olError(err)}</p>`; }
+    finally { btns.forEach((id) => ($(id).disabled = false)); }
+  }
+
+  // 1. The model's real KV-cache shape and size
+  async function olShape(model) {
+    const size = (olModels.find((m) => m.name === model) || {}).size || 0;
+    const c = await olClient.modelConfig(model, size);
+    if (!c) {
+      $("olOut").innerHTML = `<p>${esc(model)} doesn't report its attention layout (it may be an embedding or non-transformer model). Try another model.</p>`;
+      return;
+    }
+    const perToken = K.kvCacheBytes({ layers: c.layers, kvHeads: c.kvHeads, headDim: c.headDim, tokens: 1 });
+    const kind = c.queryHeads % c.kvHeads === 0 ? K.attentionKind(c.queryHeads, c.kvHeads) : "GQA";
+    const name = `${model} (Ollama)`;
+    MODELS[name] = {
+      layers: c.layers, queryHeads: c.queryHeads, kvHeads: c.kvHeads, headDim: c.headDim,
+      tokens: Math.min(c.contextLength, 131072), maxContext: Math.min(c.contextLength, 131072),
+      params: c.params || size / 2 || 1e9, weightBytes: size, quantization: c.quantization,
+    };
+    renderPresets();
+    renderModelOptions();
+    const at = (n) => K.formatBytes(perToken * n);
+    $("olOut").innerHTML = `<div class="olcard">
+      <div class="small mute">${esc(model)}'s KV cache (fp16)</div>
+      <div class="big">${K.formatBytes(perToken)} per token</div>
+      <div class="rows">
+        <div><span>Layers</span><b>${c.layers}</b></div>
+        <div><span>Query heads / KV heads</span><b>${c.queryHeads} / ${c.kvHeads} (${kind})</b></div>
+        <div><span>Head size</span><b>${c.headDim}</b></div>
+        <div><span>4,096-token chat</span><b>${at(4096)}</b></div>
+        <div><span>Full ${fmt(c.contextLength)}-token context</span><b>${at(c.contextLength)}</b></div>
+        <div><span>Model file (weights)</span><b>${size ? K.formatBytes(size) : "unknown"}${c.quantization ? `, ${esc(c.quantization)}` : ""}</b></div>
+      </div>
+      ${c.slidingWindow ? `<p class="small mute">This model also uses a ${fmt(c.slidingWindow)}-token sliding window in some layers, so its real cache can be smaller than this formula says.</p>` : ""}
+      <p class="small mute">Ollama usually runs models with a shorter context than the maximum (its <code>num_ctx</code> setting), so it reserves less than the full-context number.</p>
+      <div class="prow"><button type="button" data-use="calc">Use in the memory calculator</button><button type="button" data-use="lab">Use in the memory problem lab</button></div>
+    </div>`;
+    $("olOut").querySelector(".prow").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-use]");
+      if (!b) return;
+      if (b.dataset.use === "calc") {
+        M = { ...MODELS[name], batch: M.batch };
+        calc();
+        $("presets").scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        mp.model = name;
+        renderModelOptions();
+        renderMemory();
+        $("memory-problem").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }
+
+  // 2. Prefix caching, for real
+  async function olCache(model) {
+    const { cold, warm } = await olClient.cacheExperiment(model, TEST_TEXT);
+    const maxMs = Math.max(cold.promptMs, warm.promptMs, 0.001);
+    const reused = warm.cachedTokens !== null ? warm.cachedTokens : Math.max(0, warm.promptTokens - warm.computedTokens);
+    const speed = warm.promptMs > 0 ? cold.promptMs / warm.promptMs : 0;
+    const run = (label, r) => `<div class="run"><span>${label}</span><div class="bar w"><span style="width:${(r.promptMs / maxMs) * 100}%"></span></div><span>${fmt(Math.round(r.promptMs))} ms</span></div>`;
+    $("olOut").innerHTML = `<div class="olcard">
+      <div class="small mute">Same long prompt twice (${fmt(cold.promptTokens)} tokens), the second time with a few words added</div>
+      <div class="big">${speed >= 1.5 ? `Run 2 read its prompt ${speed.toFixed(speed < 10 ? 1 : 0)}× faster` : "Prompt time: run 1 vs run 2"}</div>
+      <div class="runs">${run("Run 1 (cold)", cold)}${run("Run 2 (warm)", warm)}</div>
+      <div class="rows">
+        <div><span>Run 1: tokens computed</span><b>${fmt(cold.computedTokens)}</b></div>
+        <div><span>Run 2: tokens computed</span><b>${fmt(warm.computedTokens)}</b></div>
+        <div><span>Run 2: tokens reused from the KV cache</span><b>${fmt(reused)}</b></div>
+      </div>
+      <p class="small">${warm.computedTokens < cold.computedTokens / 2
+        ? "Ollama kept the KV cache from run 1. Because run 2 starts with the same text, it reused those keys and values and only computed the new words. That's <b>prefix caching</b>."
+        : "Ollama didn't reuse much this time. It may have unloaded the model between requests, or be serving several requests at once. Try again."}</p>
+    </div>`;
+  }
+
+  // 3. Prefill vs decode
+  async function olSpeed(model) {
+    const s = await olClient.speedTest(model, TEST_TEXT, 48);
+    const max = Math.max(s.prefillTps, s.decodeTps, 1);
+    const row = (label, v) => `<div class="run"><span>${label}</span><div class="bar w"><span style="width:${(v / max) * 100}%"></span></div><span>${fmt(Math.round(v))} tok/s</span></div>`;
+    const ratio = s.decodeTps > 0 ? s.prefillTps / s.decodeTps : 0;
+    $("olOut").innerHTML = `<div class="olcard">
+      <div class="small mute">${esc(model)} on your hardware</div>
+      <div class="big">Prefill was ${ratio >= 1 ? ratio.toFixed(ratio < 10 ? 1 : 0) + "×" : "not"} faster per token</div>
+      <div class="runs">${row("Prefill", s.prefillTps)}${row("Decode", s.decodeTps)}</div>
+      <div class="rows">
+        <div><span>Prefill: ${fmt(s.computedTokens)} prompt tokens</span><b>${fmt(Math.round(s.promptMs))} ms</b></div>
+        <div><span>Decode: ${fmt(s.decodeTokens)} new tokens</span><b>${fmt(Math.round(s.decodeMs))} ms</b></div>
+      </div>
+      <p class="small"><b>Prefill</b> processes the whole prompt at once, in parallel, and fills the KV cache. <b>Decode</b> makes one token at a time, and each new token reads the entire KV cache, so it's much slower per token. Without the cache, every decode step would also redo the whole prompt.</p>
+    </div>`;
+  }
+
+  $("olConnect").addEventListener("click", olConnect);
+  $("olUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") olConnect(); });
+  $("olShape").addEventListener("click", () => olRun("Reading the model's settings", olShape));
+  $("olCache").addEventListener("click", () => olRun("Running the prompt twice", olCache));
+  $("olSpeed").addEventListener("click", () => olRun("Timing prefill and decode", olSpeed));
 
   /* ------------------------------------------------------------------ */
   /* Quiz                                                                */

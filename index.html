@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KV cache simulator</title>
-<meta name="claude:search" content="An interactive simulator for learning how the KV cache in large language models works. Type a sentence, step through token generation with the cache on or off, undo steps, try sliding-window and attention-sink eviction, calculate cache memory for real model sizes, and test yourself with a short quiz. Clean black, white and grey layout with one yellow highlight, like a technical drawing.">
+<meta name="claude:search" content="An interactive simulator for learning how the KV cache in large language models works. Type a sentence, step through token generation with the cache on or off, undo steps, try sliding-window and attention-sink eviction, calculate cache memory for real model sizes, and test yourself with a short quiz. Connect a local Ollama to measure a real model's KV cache, prefix caching and prefill vs decode speed. Clean black, white and grey layout with one yellow highlight, like a technical drawing.">
 <meta name="description" content="Learn how the KV cache in LLMs works by playing with it: step through generation, compare with and without cache, try eviction policies, and size the cache for real models.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -196,6 +196,52 @@
   <p class="small mute">A simplified model: weights are fp16, and the GPU sizes are total memory. Real servers also need room for activations. The trade-offs are real, though: these are the techniques vLLM, TensorRT-LLM and SGLang use.</p>
 </section>
 
+<section class="wrap" id="ollama">
+  <h2>Try it with your own model (Ollama)</h2>
+  <p class="mute">If you run models on your computer with <a href="https://ollama.com">Ollama</a>, connect it here to see the KV cache of a <b>real</b> model: how big it is, prefix caching actually saving work, and prefill vs decode speed on your own hardware. Nothing leaves your computer: this page talks straight to Ollama on your machine.</p>
+  <p class="olwarn" id="olInClaude" hidden></p>
+  <div class="ol">
+    <div>
+      <h3 class="h3">Setup (one time)</h3>
+      <ol class="olsteps">
+        <li><b>Install Ollama</b> from <a href="https://ollama.com/download">ollama.com/download</a> and open it.</li>
+        <li><b>Download a small model</b> in a terminal:
+          <pre><code>ollama pull llama3.2:1b</code></pre>
+          <span class="small mute">Also try <code>gemma3:1b</code> or <code>qwen2.5:0.5b</code> and compare their KV caches.</span></li>
+        <li><b>Let this page talk to Ollama.</b> <span id="olOriginNote"></span>
+          <div id="olCmdBox">
+            <div class="tabs" role="tablist" id="olTabs"></div>
+            <pre><code id="olCmd"></code></pre>
+            <button type="button" id="olCopy">Copy</button>
+          </div></li>
+        <li><b>Connect</b> on the right. If your browser asks to allow access to devices on your local network, click <b>Allow</b>.</li>
+      </ol>
+      <p class="small mute tip"><b>Real-world tip:</b> Ollama can quantize its own KV cache. Set <code>OLLAMA_FLASH_ATTENTION=1</code> and <code>OLLAMA_KV_CACHE_TYPE=q8_0</code> (about half the memory) or <code>q4_0</code> (about a quarter) the same way as step 3, then restart Ollama. That's the "Quantization" fix from the memory lab, for real.</p>
+    </div>
+    <div class="olrun">
+      <div class="olconn">
+        <label for="olUrl">Ollama address</label>
+        <input id="olUrl" type="text" value="http://localhost:11434" spellcheck="false">
+        <button type="button" id="olConnect" class="primary">Connect</button>
+      </div>
+      <div id="olStatus" role="status" aria-live="polite"></div>
+      <div id="olReady" hidden>
+        <div class="olconn">
+          <label for="olModel">Model</label>
+          <select id="olModel"></select>
+        </div>
+        <div class="olbtns">
+          <button type="button" id="olShape" class="primary">1. Its KV cache size</button>
+          <button type="button" id="olCache">2. Prefix caching test</button>
+          <button type="button" id="olSpeed">3. Prefill vs decode</button>
+        </div>
+        <div id="olOut" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+  <p class="small mute">How it works: the size comes from the model's own settings (<code>/api/show</code>). The tests send a long prompt in Ollama's <code>raw</code> mode and read the token counts and timings Ollama reports for each request. The first run of a model also loads it into memory, so it can take a while.</p>
+</section>
+
 <section class="wrap">
   <h2>Experiments to try</h2>
   <div class="tries">
@@ -205,6 +251,7 @@
     <div><b>Attention sinks</b>Switch to sinks. The first tokens stay because models lean on them heavily (StreamingLLM).</div>
     <div><b>GQA saves memory</b>In the calculator, change KV heads from 32 to 8. The cache shrinks 4×.</div>
     <div><b>Quantize it</b>Switch fp16 to int4 at 32k tokens. The cache gets 4× smaller.</div>
+    <div><b>Your own model</b>With Ollama, run the prefix caching test: the second run reuses the KV cache and skips almost all the work.</div>
     <div><b>Fix out-of-memory</b>In "The memory problem", 16 users of Llama 3 8B need 33 GB on a 24 GB GPU. Turn on one fix at a time and see which gets you under the limit.</div>
   </div>
 </section>
@@ -228,6 +275,7 @@
 
 <noscript><p class="wrap">This simulator needs JavaScript turned on.</p></noscript>
 <script src="js/core.js?v=dev"></script>
+<script src="js/ollama.js?v=dev"></script>
 <script src="js/app.js?v=dev"></script>
 </body>
 </html>

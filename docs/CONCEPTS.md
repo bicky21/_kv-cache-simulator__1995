@@ -89,6 +89,7 @@ cache bytes = 2 × layers × kv_heads × head_dim × tokens × batch × bytes_pe
 4. **Attention sinks:** switch to *Attention sinks + window* and notice the first tokens stay.
 5. **Memory:** in the calculator, change KV heads 32 → 8, then fp16 → int4.
 6. **The memory problem:** 16 users of Llama 3 8B on a 24 GB GPU run out of memory. Switch on quantization, eviction, prefix caching, offloading and PagedAttention one at a time, and watch the GPU bar and the "how the fixes add up" waterfall.
+7. **A real model:** if you use Ollama, connect it in *Try it with your own model*. Run the prefix caching test to see a real KV cache being reused, and compare prefill and decode speed on your own computer.
 
 ## One-line summary
 

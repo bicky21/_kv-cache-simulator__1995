@@ -241,7 +241,8 @@
    *             max-length slot up front (unused space is wasted); with it,
    *             memory comes in small blocks, wasting ~half a block per user.
    *
-   * Model weights are assumed fp16 (2 bytes per parameter).
+   * Model weights are assumed fp16 (2 bytes per parameter) unless `weightBytes`
+ * gives the real size (e.g. a quantized model file).
    */
   function memoryPlan(o) {
     const {
@@ -255,7 +256,8 @@
     }
 
     const bytesPerToken = 2 * layers * kvHeads * headDim * CACHE_FORMATS[quant];
-    const weights = params * 2;
+    // real file size when known (e.g. a quantized local model), else fp16 = 2 bytes per parameter
+    const weights = o.weightBytes > 0 ? o.weightBytes : params * 2;
     const capacity = gpuGB * 1e9;
 
     const length = Math.min(tokens, maxContext);                 // tokens each user has

@@ -19,6 +19,7 @@ Step through text generation one token at a time, see which keys and values are 
 
 - [Screenshots](#screenshots)
 - [What you can do](#what-you-can-do)
+- [Try it with your own model (Ollama)](#try-it-with-your-own-model-ollama)
 - [Run it locally](#run-it-locally)
 - [Project structure](#project-structure)
 - [Python reference implementation](#python-reference-implementation)
@@ -85,11 +86,49 @@ Switch on **quantization, eviction, prefix caching, offloading and PagedAttentio
 | **Attention view** | The newest token's Query attending to the cached Keys |
 | **Memory calculator** with real model presets | Real cache sizes; how GQA/MQA and quantization shrink them |
 | **The memory problem lab**: many users on one GPU | Why servers run out of memory, and how quantization, eviction, prefix caching, offloading and PagedAttention fix it (with their costs) |
+| **Connect your local Ollama** | A real model's KV cache size, prefix caching saving real work, and prefill vs decode speed on your hardware |
 | **Quiz + glossary** | Check your understanding |
 
 New to the topic? Read **[docs/CONCEPTS.md](docs/CONCEPTS.md)**, a beginner's guide in plain language.
 
 **Keyboard:** `→` or `Space` = next token, `←` = back, `Ctrl + Enter` in the text box = load text.
+
+## Try it with your own model (Ollama)
+
+If you run models locally with [Ollama](https://ollama.com), the simulator can show the KV cache of a **real** model:
+
+1. **Its KV cache size.** It reads layers, heads, KV heads and head size from the model's own settings (`/api/show`) and calculates bytes per token and the full-context size. One click loads it into the memory calculator or the memory problem lab, with its real file size.
+2. **Prefix caching test.** It sends the same long prompt twice, the second time with a few words added. Ollama keeps the KV cache from run 1, so run 2 only computes the new tokens, and the page shows how many tokens were reused and how much faster it was.
+3. **Prefill vs decode.** It times both on your own hardware: prefill processes the prompt in parallel, while decode makes one token at a time and reads the whole cache for each.
+
+**Setup**
+```bash
+ollama pull llama3.2:1b      # also try: gemma3:1b, qwen2.5:0.5b
+```
+
+*Option A: run the simulator locally (no extra setup).* Ollama already accepts requests from `localhost`:
+```bash
+git clone https://github.com/bicky21/_kv-cache-simulator__1995.git
+cd _kv-cache-simulator__1995
+python3 -m http.server 8000      # open http://localhost:8000/#ollama
+```
+
+*Option B: use the live site.* First tell Ollama to accept requests from this one site, then restart Ollama:
+
+| OS | Command |
+|---|---|
+| Linux | `sudo systemctl edit ollama`, add `[Service]` and `Environment="OLLAMA_ORIGINS=https://bicky21.github.io"`, then `sudo systemctl restart ollama` |
+| macOS | `launchctl setenv OLLAMA_ORIGINS "https://bicky21.github.io"`, then quit and reopen Ollama |
+| Windows | `setx OLLAMA_ORIGINS "https://bicky21.github.io"`, then quit and reopen Ollama from the tray |
+| Just once | `OLLAMA_ORIGINS="https://bicky21.github.io" ollama serve` |
+
+Then open the [live simulator's Ollama section](https://bicky21.github.io/_kv-cache-simulator__1995/#ollama). If your browser asks to allow access to devices on your local network, click **Allow**.
+
+> **Security tip:** allow only this site's address, not `OLLAMA_ORIGINS="*"`. With `*`, *any* website you visit could use your Ollama.
+
+> **Try the real quantization fix:** set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` (about half the KV memory) or `q4_0` (about a quarter) the same way, and restart Ollama.
+
+This doesn't work inside the copy of the page embedded in Claude, because those pages can't reach your computer. Use the live site or run it locally.
 
 ## Run it locally
 
@@ -111,8 +150,12 @@ _kv-cache-simulator__1995/
 ├── css/style.css           # styles (light + dark mode)
 ├── js/
 │   ├── core.js             # pure simulation logic (no DOM): tested
+│   ├── ollama.js           # tiny Ollama client: model shape, prefix caching test, speed test
 │   └── app.js              # UI: reads controls, draws state and graphs
-├── tests/core.test.js      # unit tests for core.js (Node's built-in test runner)
+├── tests/
+│   ├── core.test.js        # unit tests for core.js (Node's built-in test runner)
+│   ├── ollama.test.js      # Ollama client vs. a fake Ollama with prefix caching
+│   └── fake-ollama.js      # fake Ollama server for tests
 ├── python/
 │   ├── kv_cache_demo.py    # tiny GPT in NumPy with a real KV cache + benchmark
 │   ├── test_kv_cache_demo.py
@@ -159,7 +202,7 @@ The speedup grows with length, and so does the memory. That trade-off is what th
 ## Tests
 
 ```bash
-npm test                    # 26 JavaScript tests (Node 18+), no dependencies
+npm test                    # 36 JavaScript tests (Node 18+), no dependencies
 cd python && pytest         # 5 Python tests
 ```
 
@@ -170,6 +213,7 @@ Among other things, the tests check:
 - memory sizes match known models
 - each memory fix saves exactly what it should (e.g. prefix caching saves (users − 1) × prefix tokens)
 - cached and uncached generation give the same logits
+- the Ollama client reads model shapes correctly and shows prefix caching for both new and old Ollama versions
 
 CI runs both suites on every push and pull request.
 
