@@ -37,8 +37,19 @@
     return {
       linux: `sudo systemctl edit ollama\n# add these two lines, then save:\n[Service]\nEnvironment="OLLAMA_ORIGINS=${o}"\n\nsudo systemctl restart ollama`,
       mac: `launchctl setenv OLLAMA_ORIGINS "${o}"\n# then quit Ollama from the menu bar and open it again`,
-      windows: `setx OLLAMA_ORIGINS "${o}"\n# then quit Ollama from the system tray and open it again`,
-      once: `OLLAMA_ORIGINS="${o}" ollama serve`,
+      windows: `# PowerShell (permanent):
+setx OLLAMA_ORIGINS "${o}"
+# then quit Ollama from the system tray and open it again
+
+# Or just this once: quit Ollama from the tray first, then
+$env:OLLAMA_ORIGINS="${o}"; ollama serve`,
+      once: `# First quit the Ollama app if it is running, then:
+
+# Linux / macOS (Terminal)
+OLLAMA_ORIGINS="${o}" ollama serve
+
+# Windows (PowerShell)
+$env:OLLAMA_ORIGINS="${o}"; ollama serve`,
     };
   }
 

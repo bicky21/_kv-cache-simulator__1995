@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KV cache simulator</title>
-<meta name="claude:search" content="An interactive simulator for learning how the KV cache in large language models works. Type a sentence, step through token generation with the cache on or off, undo steps, try sliding-window and attention-sink eviction, calculate cache memory for real model sizes, and test yourself with a short quiz. Connect a local Ollama to measure a real model's KV cache, prefix caching and prefill vs decode speed. Clean black, white and grey layout with one yellow highlight, like a technical drawing.">
 <meta name="description" content="Learn how the KV cache in LLMs works by playing with it: step through generation, compare with and without cache, try eviction policies, and size the cache for real models.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -199,7 +198,6 @@
 <section class="wrap" id="ollama">
   <h2>Try it with your own model (Ollama)</h2>
   <p class="mute">If you run models on your computer with <a href="https://ollama.com">Ollama</a>, connect it here to see the KV cache of a <b>real</b> model: how big it is, prefix caching actually saving work, and prefill vs decode speed on your own hardware. Nothing leaves your computer: this page talks straight to Ollama on your machine.</p>
-  <p class="olwarn" id="olInClaude" hidden></p>
   <div class="ol">
     <div>
       <h3 class="h3">Setup (one time)</h3>

@@ -120,7 +120,10 @@ python3 -m http.server 8000      # open http://localhost:8000/#ollama
 | Linux | `sudo systemctl edit ollama`, add `[Service]` and `Environment="OLLAMA_ORIGINS=https://bicky21.github.io"`, then `sudo systemctl restart ollama` |
 | macOS | `launchctl setenv OLLAMA_ORIGINS "https://bicky21.github.io"`, then quit and reopen Ollama |
 | Windows | `setx OLLAMA_ORIGINS "https://bicky21.github.io"`, then quit and reopen Ollama from the tray |
-| Just once | `OLLAMA_ORIGINS="https://bicky21.github.io" ollama serve` |
+| Just once (Linux / macOS) | `OLLAMA_ORIGINS="https://bicky21.github.io" ollama serve` |
+| Just once (Windows PowerShell) | `$env:OLLAMA_ORIGINS="https://bicky21.github.io"; ollama serve` |
+
+For "just once", quit the Ollama app first (tray or menu bar), or the command fails with "address already in use".
 
 Then open the [live simulator's Ollama section](https://bicky21.github.io/_kv-cache-simulator__1995/#ollama). If your browser asks to allow access to devices on your local network, click **Allow**.
 
@@ -128,7 +131,6 @@ Then open the [live simulator's Ollama section](https://bicky21.github.io/_kv-ca
 
 > **Try the real quantization fix:** set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` (about half the KV memory) or `q4_0` (about a quarter) the same way, and restart Ollama.
 
-This doesn't work inside the copy of the page embedded in Claude, because those pages can't reach your computer. Use the live site or run it locally.
 
 ## Run it locally
 
